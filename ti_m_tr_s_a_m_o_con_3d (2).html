@@ -1,0 +1,3071 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tiệm Trà Sữa Mèo Con 3D - Boba & Cat Café</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts: Nunito & Quicksand cho phong cách dễ thương -->
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Nunito', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #fde8e9;
+        }
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        /* Hiệu ứng kính mờ pastel ấm áp */
+        .glass-panel {
+            background: rgba(255, 250, 245, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 224, 198, 0.9);
+            box-shadow: 0 10px 25px -5px rgba(139, 90, 43, 0.15);
+        }
+        .btn-cute {
+            transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 4px 0 rgba(0,0,0,0.12);
+        }
+        .btn-cute:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 rgba(0,0,0,0.15);
+        }
+        .btn-cute:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.12);
+        }
+        .btn-cute:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+        /* Bong bóng yêu cầu của khách hàng trên màn hình 2D đồng bộ với 3D */
+        .order-bubble {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: auto;
+            transition: transform 0.2s ease;
+            z-index: 15;
+            animation: floatBubble 2.5s ease-in-out infinite;
+        }
+        .order-bubble:hover {
+            transform: translate(-50%, -105%) scale(1.05);
+        }
+        @keyframes floatBubble {
+            0%, 100% { margin-top: 0px; }
+            50% { margin-top: -6px; }
+        }
+        /* Hiệu ứng chữ bay lên (+Xu, Tim, Meo meo) */
+        .floating-text {
+            position: absolute;
+            pointer-events: none;
+            font-weight: 900;
+            z-index: 30;
+            animation: flyUp 1.3s ease-out forwards;
+            text-shadow: 0 2px 4px rgba(255,255,255,0.9), 0 0 2px #fff;
+        }
+        @keyframes flyUp {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(0.8); }
+            20% { transform: translate(-50%, -15px) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -65px) scale(1); }
+        }
+        /* Joystick ảo cho cảm ứng / chuột */
+        #joystick-zone {
+            touch-action: none;
+        }
+        /* Thanh cuộn tinh tế */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(255, 237, 213, 0.5); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 10px; }
+    </style>
+</head>
+<body class="text-amber-950">
+
+    <!-- Container chứa Canvas 3D -->
+    <div id="canvas-container"></div>
+
+    <!-- Lớp chứa các bong bóng order 2D bám theo nhân vật 3D -->
+    <div id="bubbles-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- Lớp chứa hiệu ứng chữ/icon bay lên -->
+    <div id="effects-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+
+    <!-- GỢI Ý TƯƠNG TÁC GẦN (PROXIMITY ACTION PROMPT) -->
+    <div id="proximity-prompt" class="fixed top-24 left-1/2 -translate-x-1/2 z-30 pointer-events-auto transition-all duration-200 opacity-0 scale-90">
+        <button onclick="triggerProximityAction()" class="btn-cute glass-panel px-4 py-2 rounded-2xl border-2 border-emerald-400 flex items-center gap-2 shadow-xl bg-white/95">
+            <span class="px-2 py-0.5 rounded-lg bg-emerald-500 text-white font-black text-xs shadow-sm">[E]</span>
+            <span id="proximity-text" class="text-xs sm:text-sm font-black text-amber-950">Tương tác</span>
+        </button>
+    </div>
+
+    <!-- JOYSTICK ẢO GÓC DƯỚI TRÁI (CHO MOBILE & CHUỘT) -->
+    <div id="joystick-zone" class="fixed bottom-24 left-4 sm:bottom-28 sm:left-6 z-20 w-28 h-28 rounded-full glass-panel border-2 border-amber-300/80 flex items-center justify-center opacity-80 hover:opacity-100 transition">
+        <div id="joystick-knob" class="w-11 h-11 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg border-2 border-white pointer-events-none transition-transform duration-75"></div>
+    </div>
+
+    <!-- MÀN HÌNH CHÀO MỪNG (SPLASH OVERLAY) -->
+    <div id="welcome-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-amber-950/40 backdrop-blur-sm p-4">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-4 border-amber-300 relative overflow-hidden">
+            <div class="text-5xl mb-3">🧋🐱🌿</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-amber-900 mb-2">Tiệm Trà Sữa Mèo Con</h1>
+            <p class="text-amber-800/90 text-sm sm:text-base mb-5 leading-relaxed">
+                Hóa thân thành chủ quán Barista 3D! Tự do dạo bước pha trà sữa, chăm sóc khu vườn thảo mộc xanh mướt và nựng đàn mèo mập đáng yêu.
+            </p>
+            <div class="bg-amber-100/80 rounded-2xl p-3 mb-6 text-left text-xs sm:text-sm text-amber-900 space-y-1.5 border border-amber-200">
+                <div>🏃 <b>Di chuyển:</b> Phím <b>WASD</b> / <b>Mũi tên</b> hoặc <b>Joystick</b> (Giữ <b>Shift</b> để chạy)</div>
+                <div>✨ <b>Tương tác nhanh:</b> Lại gần đồ vật và nhấn <b>[E]</b> hoặc <b>[Space]</b></div>
+                <div>🎥 <b>Góc nhìn:</b> Đổi chế độ Camera Theo Nhân Vật / Tự Do ở góc trên</div>
+            </div>
+            <button id="btn-start-game" class="btn-cute w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-extrabold text-lg tracking-wide">
+                ✨ Mở Cửa Đón Khách ✨
+            </button>
+        </div>
+    </div>
+
+    <!-- THANH HUD PHÍA TRÊN (TOP BAR) -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-2 sm:p-4 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+        <!-- Thông số Tài nguyên & Cấp độ -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Tiền Xu -->
+            <div class="glass-panel px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl flex items-center gap-2">
+                <span class="text-xl sm:text-2xl">🪙</span>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-amber-700 leading-none">Tiền Xu</div>
+                    <div id="hud-coins" class="text-base sm:text-lg font-black text-amber-950">150</div>
+                </div>
+            </div>
+
+            <!-- Danh tiếng & Cấp quán -->
+            <div class="glass-panel px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl flex items-center gap-2">
+                <span class="text-xl sm:text-2xl">⭐</span>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-amber-700 leading-none">Cấp <span id="hud-level">1</span></div>
+                    <div class="w-16 sm:w-24 h-2 bg-amber-200 rounded-full overflow-hidden mt-1">
+                        <div id="hud-rep-bar" class="h-full bg-gradient-to-r from-amber-500 to-pink-500 transition-all duration-300" style="width: 20%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kho Nguyên liệu tươi thu hoạch -->
+            <div class="glass-panel px-3 py-1.5 rounded-2xl hidden lg:flex items-center gap-3 text-xs font-extrabold">
+                <div class="flex items-center gap-1" title="Lá Trà Tươi">🍃 <span id="inv-tea">2</span></div>
+                <div class="flex items-center gap-1" title="Hoa Nhài">🌼 <span id="inv-jasmine">1</span></div>
+                <div class="flex items-center gap-1" title="Đào Mọng">🍑 <span id="inv-peach">1</span></div>
+                <div class="flex items-center gap-1" title="Dâu Tây">🍓 <span id="inv-strawberry">0</span></div>
+            </div>
+        </div>
+
+        <!-- Nút Điều khiển Camera Nhanh & Âm thanh / Ngày Đêm -->
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <!-- Nút Chuyển Chế độ Camera Theo Nhân Vật / Tự Do -->
+            <button id="btn-cam-mode" onclick="toggleCameraMode()" class="glass-panel px-3 py-1.5 sm:py-2 rounded-2xl text-xs font-extrabold bg-emerald-500 text-white border-emerald-300 hover:scale-105 transition flex items-center gap-1" title="Chuyển chế độ Camera">
+                <span>🎥</span> <span id="cam-mode-label">Theo Nhân Vật</span>
+            </button>
+
+            <div class="glass-panel p-1 rounded-2xl hidden sm:flex items-center gap-1">
+                <button onclick="setCameraView('overview')" class="cam-btn px-2 py-1.5 rounded-xl text-xs font-bold hover:bg-amber-200/70 text-amber-900 transition" data-view="overview" title="Toàn cảnh">🏠 Quán</button>
+                <button onclick="setCameraView('counter')" class="cam-btn px-2 py-1.5 rounded-xl text-xs font-bold hover:bg-amber-200/70 text-amber-900 transition" data-view="counter" title="Quầy pha chế">🧋 Quầy</button>
+                <button onclick="setCameraView('garden')" class="cam-btn px-2 py-1.5 rounded-xl text-xs font-bold hover:bg-amber-200/70 text-amber-900 transition" data-view="garden" title="Vườn cây">🌿 Vườn</button>
+                <button onclick="setCameraView('cats')" class="cam-btn px-2 py-1.5 rounded-xl text-xs font-bold hover:bg-amber-200/70 text-amber-900 transition" data-view="cats" title="Góc mèo">🐱 Mèo</button>
+            </div>
+
+            <!-- Nút Chuyển Ngày / Đêm Ấm Áp -->
+            <button id="btn-daynight" onclick="toggleDayNight()" class="glass-panel p-2 sm:p-2.5 rounded-2xl text-base sm:text-lg hover:scale-105 transition" title="Đổi ánh sáng Ngày / Hoàng hôn ấm cúng">
+                ☀️
+            </button>
+
+            <!-- Nút Bật/Tắt Âm thanh -->
+            <button id="btn-sound" onclick="toggleSound()" class="glass-panel p-2 sm:p-2.5 rounded-2xl text-base sm:text-lg hover:scale-105 transition" title="Bật/Tắt âm thanh">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- THÔNG BÁO NHANH (TOAST MESSAGE) -->
+    <div id="toast-box" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none transition-all duration-300 opacity-0 translate-y-[-10px]">
+        <div id="toast-content" class="glass-panel px-5 py-2.5 rounded-full font-extrabold text-sm text-amber-900 border-2 border-amber-400 shadow-lg">
+            Thông báo
+        </div>
+    </div>
+
+    <!-- BẢNG ĐIỀU KHIỂN TƯƠNG TÁC PHÍA DƯỚI (BOTTOM DOCK & DRAWER) -->
+    <div class="fixed bottom-0 left-0 right-0 z-20 p-2 sm:p-4 pointer-events-none flex flex-col items-center">
+        
+        <!-- Khung Nội Dung Chi Tiết Theo Tab Đang Chọn -->
+        <div id="panel-container" class="glass-panel w-full max-w-3xl rounded-3xl p-3 sm:p-4 mb-2 pointer-events-auto transition-all duration-300">
+            
+            <!-- TAB 1: PHA CHẾ TRÀ SỮA -->
+            <div id="tab-brew" class="tab-content">
+                <div class="flex flex-col md:flex-row gap-3 items-stretch">
+                    <!-- Cột Trái: Đơn hàng đang chọn -->
+                    <div class="md:w-1/3 bg-amber-100/80 rounded-2xl p-3 border border-amber-200 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="text-xs font-extrabold uppercase text-amber-700">Đơn Hàng Khách</span>
+                                <span id="order-queue-count" class="text-xs font-bold bg-amber-500 text-white px-2 py-0.5 rounded-full">0 khách</span>
+                            </div>
+                            <div id="active-order-display" class="mt-1">
+                                <div class="text-sm font-bold text-amber-800/70 italic py-4 text-center">Đang chờ khách bước vào quán...</div>
+                            </div>
+                        </div>
+                        <!-- Thanh tiến độ ly trà đang pha -->
+                        <div class="mt-2 pt-2 border-t border-amber-200/80">
+                            <div class="text-[11px] font-bold text-amber-800 mb-1">Ly hiện tại của bạn:</div>
+                            <div id="current-cup-summary" class="text-xs font-extrabold text-pink-700 bg-white/80 rounded-xl p-2 min-h-[38px] flex items-center justify-center text-center">
+                                Chưa chọn nguyên liệu
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cột Phải: Bảng Chọn Nguyên Liệu 3 Bước -->
+                    <div class="md:w-2/3 flex flex-col justify-between gap-2">
+                        <!-- Bước 1: Cốt Trà -->
+                        <div>
+                            <div class="text-[11px] font-extrabold text-amber-800 mb-1">1. Chọn Cốt Trà:</div>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <button onclick="selectIngredient('base', 'Hồng Trà')" class="ing-btn base-btn btn-cute py-1.5 px-2 rounded-xl bg-amber-200/90 hover:bg-amber-300 text-xs font-extrabold text-amber-950 border-2 border-transparent" data-val="Hồng Trà">🍂 Hồng Trà</button>
+                                <button onclick="selectIngredient('base', 'Trà Xanh')" class="ing-btn base-btn btn-cute py-1.5 px-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-xs font-extrabold text-emerald-950 border-2 border-transparent" data-val="Trà Xanh">🍃 Trà Xanh</button>
+                                <button onclick="selectIngredient('base', 'Trà Ô Long')" class="ing-btn base-btn btn-cute py-1.5 px-2 rounded-xl bg-orange-100 hover:bg-orange-200 text-xs font-extrabold text-orange-950 border-2 border-transparent" data-val="Trà Ô Long">🫖 Ô Long</button>
+                            </div>
+                        </div>
+
+                        <!-- Bước 2: Hương Vị / Sữa -->
+                        <div>
+                            <div class="text-[11px] font-extrabold text-amber-800 mb-1">2. Chọn Sữa / Vị Trái Cây:</div>
+                            <div class="grid grid-cols-4 gap-1.5">
+                                <button onclick="selectIngredient('flavor', 'Sữa Tươi')" class="ing-btn flavor-btn btn-cute py-1.5 px-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-[11px] sm:text-xs font-extrabold text-amber-950 border-2 border-transparent" data-val="Sữa Tươi">🥛 Sữa Tươi</button>
+                                <button onclick="selectIngredient('flavor', 'Đào Cam')" class="ing-btn flavor-btn btn-cute py-1.5 px-1 rounded-xl bg-orange-100 hover:bg-orange-200 text-[11px] sm:text-xs font-extrabold text-orange-950 border-2 border-transparent" data-val="Đào Cam">🍑 Đào Cam</button>
+                                <button onclick="selectIngredient('flavor', 'Matcha')" class="ing-btn flavor-btn btn-cute py-1.5 px-1 rounded-xl bg-lime-100 hover:bg-lime-200 text-[11px] sm:text-xs font-extrabold text-lime-950 border-2 border-transparent" data-val="Matcha">🍵 Matcha</button>
+                                <button onclick="selectIngredient('flavor', 'Dâu Tây')" class="ing-btn flavor-btn btn-cute py-1.5 px-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-[11px] sm:text-xs font-extrabold text-rose-950 border-2 border-transparent" data-val="Dâu Tây">🍓 Dâu Tây</button>
+                            </div>
+                        </div>
+
+                        <!-- Bước 3: Topping -->
+                        <div>
+                            <div class="text-[11px] font-extrabold text-amber-800 mb-1">3. Chọn Topping:</div>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <button onclick="selectIngredient('topping', 'Trân Châu Đen')" class="ing-btn topping-btn btn-cute py-1.5 px-2 rounded-xl bg-stone-200 hover:bg-stone-300 text-xs font-extrabold text-stone-900 border-2 border-transparent" data-val="Trân Châu Đen">⚫ Trân Châu</button>
+                                <button onclick="selectIngredient('topping', 'Thạch Trái Cây')" class="ing-btn topping-btn btn-cute py-1.5 px-2 rounded-xl bg-pink-100 hover:bg-pink-200 text-xs font-extrabold text-pink-950 border-2 border-transparent" data-val="Thạch Trái Cây">🍮 Thạch</button>
+                                <button onclick="selectIngredient('topping', 'Kem Cheese')" class="ing-btn topping-btn btn-cute py-1.5 px-2 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-xs font-extrabold text-yellow-950 border-2 border-transparent" data-val="Kem Cheese">🧀 Kem Cheese</button>
+                            </div>
+                        </div>
+
+                        <!-- Nút Hành Động -->
+                        <div class="flex gap-2 mt-1">
+                            <button onclick="resetCup()" class="btn-cute py-2 px-3 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-bold text-xs">
+                                🗑️ Làm lại
+                            </button>
+                            <button id="btn-serve" onclick="serveDrink()" class="btn-cute flex-1 py-2 px-4 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 text-white font-black text-sm tracking-wide">
+                                ✨ Lắc & Phục Vụ Khách ✨
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: VƯỜN CÂY THẢO MỘC -->
+            <div id="tab-garden" class="tab-content hidden">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-2 gap-1">
+                    <div>
+                        <h3 class="font-black text-amber-900 text-sm sm:text-base">🌿 Khu Vườn Nắng Ấm (6 Chậu Cây)</h3>
+                        <p class="text-xs text-amber-700">Thu hoạch nguyên liệu tươi để tự động cộng thêm <b>+15 Xu</b> cho mỗi ly trà sữa bán ra!</p>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs font-extrabold bg-emerald-100 px-3 py-1 rounded-xl text-emerald-900">
+                        <span>Kho:</span>
+                        <span>🍃 <b id="g-inv-tea">2</b></span>
+                        <span>🌼 <b id="g-inv-jasmine">1</b></span>
+                        <span>🍑 <b id="g-inv-peach">1</b></span>
+                        <span>🍓 <b id="g-inv-strawberry">0</b></span>
+                    </div>
+                </div>
+                <div id="garden-slots-ui" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    <!-- Render động bằng JS -->
+                </div>
+            </div>
+
+            <!-- TAB 3: GÓC MÈO CƯNG -->
+            <div id="tab-cats" class="tab-content hidden">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-2 gap-1">
+                    <div>
+                        <h3 class="font-black text-amber-900 text-sm sm:text-base">🐱 Hội Quán Mèo Mập</h3>
+                        <p class="text-xs text-amber-700">Mèo giúp khách hàng vui vẻ hơn (tăng tiền boa). Vuốt ve hoặc cho ăn pate để nhận thưởng!</p>
+                    </div>
+                    <button id="btn-adopt-cat" onclick="adoptNewCat()" class="btn-cute px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-extrabold">
+                        🐾 Nhận Nuôi Thêm Mèo (120 🪙)
+                    </button>
+                </div>
+                <div id="cats-list-ui" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <!-- Render động bằng JS -->
+                </div>
+            </div>
+
+            <!-- TAB 4: NÂNG CẤP & TRANG TRÍ QUÁN -->
+            <div id="tab-upgrade" class="tab-content hidden">
+                <h3 class="font-black text-amber-900 text-sm sm:text-base mb-2">✨ Nâng Cấp Tiệm Trà Sữa</h3>
+                <div id="upgrades-list-ui" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <!-- Render động bằng JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- THANH CHUYỂN TAB CHÍNH (BOTTOM NAVIGATION) -->
+        <nav class="glass-panel p-1.5 rounded-2xl pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+            <button onclick="switchTab('brew')" class="nav-tab btn-cute px-3.5 sm:px-5 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-500 text-white flex items-center gap-1.5" data-tab="brew">
+                <span>🧋</span> <span>Pha Chế</span>
+            </button>
+            <button onclick="switchTab('garden')" class="nav-tab btn-cute px-3.5 sm:px-5 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-100/80 text-amber-900 hover:bg-amber-200 flex items-center gap-1.5" data-tab="garden">
+                <span>🌱</span> <span>Trồng Cây</span>
+            </button>
+            <button onclick="switchTab('cats')" class="nav-tab btn-cute px-3.5 sm:px-5 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-100/80 text-amber-900 hover:bg-amber-200 flex items-center gap-1.5" data-tab="cats">
+                <span>🐱</span> <span>Nuôi Mèo</span>
+            </button>
+            <button onclick="switchTab('upgrade')" class="nav-tab btn-cute px-3.5 sm:px-5 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-100/80 text-amber-900 hover:bg-amber-200 flex items-center gap-1.5" data-tab="upgrade">
+                <span>🏪</span> <span>Nâng Cấp</span>
+            </button>
+            <button onclick="togglePanelMinimize()" id="btn-minimize" class="px-2.5 py-2 rounded-xl bg-stone-200/80 hover:bg-stone-300 text-stone-700 font-bold text-xs" title="Thu gọn / Mở rộng bảng">
+                🔽
+            </button>
+        </nav>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. HỆ THỐNG ÂM THANH TỔNG HỢP (WEB AUDIO API) - KHÔNG CẦN FILE NGOÀI
+         * ============================================================================
+         */
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+                this.bgmInterval = null;
+                this.noteIndex = 0;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // Phát nốt nhạc đơn giản
+            playTone(freq, type = 'sine', duration = 0.2, vol = 0.15, slideTo = null) {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (slideTo) {
+                    osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+                }
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            }
+
+            // Tiếng chọn nguyên liệu / bấm nút (bọt nước)
+            playPop() {
+                this.playTone(420, 'sine', 0.12, 0.15, 680);
+            }
+
+            // Tiếng lắc trà sữa & rót nước
+            playShakeAndPour() {
+                if (!this.enabled) return;
+                this.init();
+                for (let i = 0; i < 4; i++) {
+                    setTimeout(() => {
+                        this.playTone(250 + i * 70, 'triangle', 0.12, 0.12, 400 + i * 80);
+                    }, i * 90);
+                }
+            }
+
+            // Tiếng chuông tính tiền & nhận xu (Ka-ching!)
+            playCoin() {
+                this.playTone(987.77, 'sine', 0.12, 0.18); // B5
+                setTimeout(() => this.playTone(1318.51, 'sine', 0.35, 0.18), 90); // E6
+            }
+
+            // Tiếng mèo kêu "Meo meo~" dễ thương
+            playMeow() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(760, now + 0.18);
+                osc.frequency.exponentialRampToValueAtTime(440, now + 0.48);
+
+                gain.gain.setValueAtTime(0.01, now);
+                gain.gain.linearRampToValueAtTime(0.18, now + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.52);
+            }
+
+            // Tiếng tưới nước lấp lánh
+            playWater() {
+                const notes = [523, 659, 783, 1046];
+                notes.forEach((n, idx) => {
+                    setTimeout(() => this.playTone(n, 'sine', 0.18, 0.1), idx * 65);
+                });
+            }
+
+            // Tiếng bước chân nhẹ trên sàn gỗ / sỏi
+            playStep(isRunning = false) {
+                const baseFreq = isRunning ? 165 : 130;
+                this.playTone(baseFreq + Math.random() * 25, 'triangle', 0.055, 0.045, 70);
+            }
+
+            // Nhạc nền Lo-fi nhẹ nhàng êm dịu
+            startBGM() {
+                if (this.bgmInterval) clearInterval(this.bgmInterval);
+                const chordNotes = [261.63, 329.63, 392.00, 493.88, 392.00, 329.63, 293.66, 349.23];
+                this.bgmInterval = setInterval(() => {
+                    if (!this.enabled) return;
+                    const freq = chordNotes[this.noteIndex % chordNotes.length];
+                    this.playTone(freq, 'sine', 0.42, 0.035);
+                    this.noteIndex++;
+                }, 550);
+            }
+        }
+        const sound = new SoundManager();
+
+        /**
+         * ============================================================================
+         * 2. HỆ THỐNG TEXTURE THỦ CÔNG (PROCEDURAL PBR TEXTURES) & CẤU HÌNH DỮ LIỆU
+         * ============================================================================
+         */
+        function createProceduralTextures() {
+            // 1. Vân gỗ sồi ấm áp cho sàn nhà & nội thất
+            const woodCanvas = document.createElement('canvas');
+            woodCanvas.width = 256;
+            woodCanvas.height = 256;
+            const wCtx = woodCanvas.getContext('2d');
+            wCtx.fillStyle = '#e6be9a';
+            wCtx.fillRect(0, 0, 256, 256);
+            for (let y = 0; y < 256; y += 32) {
+                wCtx.fillStyle = y % 64 === 0 ? '#d8aa82' : '#efcba8';
+                wCtx.fillRect(0, y, 256, 30);
+                wCtx.fillStyle = 'rgba(120, 72, 32, 0.16)';
+                wCtx.fillRect(0, y + 30, 256, 2);
+                for (let g = 0; g < 18; g++) {
+                    wCtx.fillStyle = 'rgba(139, 90, 43, 0.11)';
+                    wCtx.fillRect(0, y + ((g * 7) % 28), 256, 1.2);
+                }
+            }
+            const woodTex = new THREE.CanvasTexture(woodCanvas);
+            woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+            woodTex.repeat.set(3, 3);
+            woodTex.encoding = THREE.sRGBEncoding;
+
+            // 2. Gạch lát đá sân vườn
+            const patioCanvas = document.createElement('canvas');
+            patioCanvas.width = 256;
+            patioCanvas.height = 256;
+            const pCtx = patioCanvas.getContext('2d');
+            pCtx.fillStyle = '#e7dfd3';
+            pCtx.fillRect(0, 0, 256, 256);
+            pCtx.strokeStyle = '#cbbba6';
+            pCtx.lineWidth = 4;
+            for (let row = 0; row < 4; row++) {
+                for (let col = 0; col < 4; col++) {
+                    const shade = 222 + ((row * 13 + col * 19) % 20);
+                    pCtx.fillStyle = `rgb(${shade}, ${shade - 8}, ${shade - 18})`;
+                    pCtx.fillRect(col * 64 + 3, row * 64 + 3, 58, 58);
+                    pCtx.strokeRect(col * 64 + 2, row * 64 + 2, 60, 60);
+                }
+            }
+            const patioTex = new THREE.CanvasTexture(patioCanvas);
+            patioTex.wrapS = patioTex.wrapT = THREE.RepeatWrapping;
+            patioTex.repeat.set(3, 4);
+            patioTex.encoding = THREE.sRGBEncoding;
+
+            // 3. Đất trồng hữu cơ hạt mịn
+            const soilCanvas = document.createElement('canvas');
+            soilCanvas.width = 128;
+            soilCanvas.height = 128;
+            const sCtx = soilCanvas.getContext('2d');
+            sCtx.fillStyle = '#7c583c';
+            sCtx.fillRect(0, 0, 128, 128);
+            for (let i = 0; i < 450; i++) {
+                const px = (i * 37) % 128;
+                const py = (i * 53) % 128;
+                sCtx.fillStyle = i % 2 === 0 ? 'rgba(45, 25, 10, 0.28)' : 'rgba(165, 125, 90, 0.25)';
+                sCtx.fillRect(px, py, 2.5, 2.5);
+            }
+            const soilTex = new THREE.CanvasTexture(soilCanvas);
+            soilTex.encoding = THREE.sRGBEncoding;
+
+            // 4. Alpha texture lá Monstera xẻ thùy
+            const monCanvas = document.createElement('canvas');
+            monCanvas.width = 256;
+            monCanvas.height = 256;
+            const mCtx = monCanvas.getContext('2d');
+            mCtx.clearRect(0, 0, 256, 256);
+            mCtx.save();
+            mCtx.translate(128, 135);
+            mCtx.beginPath();
+            mCtx.moveTo(0, 105);
+            mCtx.bezierCurveTo(-95, 85, -105, -65, 0, -110);
+            mCtx.bezierCurveTo(105, -65, 95, 85, 0, 105);
+            mCtx.closePath();
+            mCtx.fillStyle = '#16a34a';
+            mCtx.fill();
+            // Đục khe xẻ thùy đặc trưng của Monstera
+            mCtx.globalCompositeOperation = 'destination-out';
+            [-55, -20, 18, 52].forEach((sy, idx) => {
+                mCtx.beginPath();
+                mCtx.ellipse(-52, sy, 28, 7, -0.25, 0, Math.PI * 2);
+                mCtx.fill();
+                if (idx < 3) {
+                    mCtx.beginPath();
+                    mCtx.ellipse(52, sy + 12, 28, 7, 0.25, 0, Math.PI * 2);
+                    mCtx.fill();
+                }
+            });
+            mCtx.globalCompositeOperation = 'source-over';
+            mCtx.strokeStyle = '#4ade80';
+            mCtx.lineWidth = 4;
+            mCtx.beginPath();
+            mCtx.moveTo(0, 102);
+            mCtx.lineTo(0, -95);
+            mCtx.stroke();
+            mCtx.restore();
+            const monsteraTex = new THREE.CanvasTexture(monCanvas);
+            monsteraTex.encoding = THREE.sRGBEncoding;
+
+            // 5. Alpha texture lá rộng có gân lá
+            const broadCanvas = document.createElement('canvas');
+            broadCanvas.width = 256;
+            broadCanvas.height = 256;
+            const bCtx = broadCanvas.getContext('2d');
+            bCtx.clearRect(0, 0, 256, 256);
+            bCtx.save();
+            bCtx.translate(128, 130);
+            bCtx.beginPath();
+            bCtx.moveTo(0, 105);
+            bCtx.bezierCurveTo(-92, 65, -88, -75, 0, -108);
+            bCtx.bezierCurveTo(88, -75, 92, 65, 0, 105);
+            bCtx.closePath();
+            bCtx.fillStyle = '#22c55e';
+            bCtx.fill();
+            bCtx.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+            bCtx.lineWidth = 3;
+            bCtx.beginPath();
+            bCtx.moveTo(0, 100);
+            bCtx.lineTo(0, -92);
+            for (let v = -55; v <= 55; v += 35) {
+                bCtx.moveTo(0, v);
+                bCtx.lineTo(-42, v - 22);
+                bCtx.moveTo(0, v);
+                bCtx.lineTo(42, v - 22);
+            }
+            bCtx.stroke();
+            bCtx.restore();
+            const broadLeafTex = new THREE.CanvasTexture(broadCanvas);
+            broadLeafTex.encoding = THREE.sRGBEncoding;
+
+            // 6. Alpha texture tán hoa anh đào hồng pastel
+            const bloomCanvas = document.createElement('canvas');
+            bloomCanvas.width = 256;
+            bloomCanvas.height = 256;
+            const blCtx = bloomCanvas.getContext('2d');
+            blCtx.clearRect(0, 0, 256, 256);
+            const petalColors = ['#fbcfe8', '#f9a8d4', '#f472b6', '#fff1f2'];
+            for (let i = 0; i < 34; i++) {
+                const angle = i * 2.39996;
+                const dist = Math.sqrt(i / 34) * 98;
+                const cx = 128 + Math.cos(angle) * dist;
+                const cy = 128 + Math.sin(angle) * dist;
+                blCtx.fillStyle = petalColors[i % petalColors.length];
+                blCtx.beginPath();
+                blCtx.arc(cx, cy, 18 + (i % 3) * 5, 0, Math.PI * 2);
+                blCtx.fill();
+            }
+            const blossomLeafTex = new THREE.CanvasTexture(bloomCanvas);
+            blossomLeafTex.encoding = THREE.sRGBEncoding;
+
+            return {
+                wood: woodTex,
+                patio: patioTex,
+                soil: soilTex,
+                monstera: monsteraTex,
+                broadLeaf: broadLeafTex,
+                blossomLeaf: blossomLeafTex
+            };
+        }
+
+        const textures = createProceduralTextures();
+        const swayingFoliage = [];
+        let cameraFollowPlayer = true;
+
+        const RECIPES = [
+            {
+                id: 'classic_boba',
+                name: 'Trà Sữa Trân Châu Đường Đen',
+                icon: '🧋',
+                base: 'Hồng Trà',
+                flavor: 'Sữa Tươi',
+                topping: 'Trân Châu Đen',
+                price: 45,
+                rep: 15
+            },
+            {
+                id: 'peach_tea',
+                name: 'Trà Đào Cam Sả Nhiệt Đới',
+                icon: '🍹',
+                base: 'Trà Ô Long',
+                flavor: 'Đào Cam',
+                topping: 'Thạch Trái Cây',
+                price: 50,
+                rep: 18
+            },
+            {
+                id: 'matcha_cheese',
+                name: 'Trà Xanh Matcha Kem Cheese',
+                icon: '🍵',
+                base: 'Trà Xanh',
+                flavor: 'Matcha',
+                topping: 'Kem Cheese',
+                price: 55,
+                rep: 20
+            },
+            {
+                id: 'strawberry_milk',
+                name: 'Trà Sữa Dâu Tây Kem Mây',
+                icon: '🍓',
+                base: 'Trà Xanh',
+                flavor: 'Dâu Tây',
+                topping: 'Kem Cheese',
+                price: 55,
+                rep: 20
+            },
+            {
+                id: 'oolong_boba',
+                name: 'Trà Sữa Ô Long Trân Châu',
+                icon: '🫖',
+                base: 'Trà Ô Long',
+                flavor: 'Sữa Tươi',
+                topping: 'Trân Châu Đen',
+                price: 50,
+                rep: 18
+            }
+        ];
+
+        const PLANT_TYPES = {
+            tea: { id: 'tea', name: 'Cây Trà Xanh', icon: '🍃', seedCost: 20, growTime: 14, color: 0x4ade80, fruitColor: 0x16a34a },
+            jasmine: { id: 'jasmine', name: 'Cây Hoa Nhài', icon: '🌼', seedCost: 30, growTime: 18, color: 0x86efac, fruitColor: 0xfef08a },
+            peach: { id: 'peach', name: 'Cây Đào Tiên', icon: '🍑', seedCost: 40, growTime: 22, color: 0x4ade80, fruitColor: 0xfb923c },
+            strawberry: { id: 'strawberry', name: 'Cây Dâu Tây', icon: '🍓', seedCost: 50, growTime: 25, color: 0x22c55e, fruitColor: 0xf43f5e }
+        };
+
+        const CAT_CATALOG = [
+            { id: 'cat_tabby', name: 'Mèo Mướp Vàng', desc: 'Chuyên gia chào khách ngoài cửa', bodyColor: 0xf59e0b, stripeColor: 0xb45309, eyeColor: 0x1e293b, cost: 0 },
+            { id: 'cat_calico', name: 'Mèo Tam Thể Bông', desc: 'Thích ngủ trên đệm & tăng tiền boa', bodyColor: 0xfffbeb, stripeColor: 0xea580c, eyeColor: 0x059669, cost: 120 },
+            { id: 'cat_white', name: 'Mèo Mập Trắng Tuyết', desc: 'Quấn quýt khách, tăng danh tiếng', bodyColor: 0xffffff, stripeColor: 0xfbcfe8, eyeColor: 0x3b82f6, cost: 200 }
+        ];
+
+        const gameState = {
+            coins: 150,
+            level: 1,
+            rep: 20,
+            repToNext: 100,
+            isNight: false,
+            activeTab: 'brew',
+            panelMinimized: false,
+            // Nguyên liệu tươi thu hoạch từ vườn
+            inventory: {
+                tea: 2,
+                jasmine: 1,
+                peach: 1,
+                strawberry: 0
+            },
+            // Ly trà đang pha
+            currentCup: {
+                base: null,
+                flavor: null,
+                topping: null
+            },
+            // Danh sách 6 chậu cây
+            pots: [
+                { id: 0, plantType: 'tea', stage: 3, progress: 100, watered: true }, // Sẵn sàng thu hoạch ngay lúc đầu!
+                { id: 1, plantType: 'peach', stage: 2, progress: 65, watered: false },
+                { id: 2, plantType: null, stage: 0, progress: 0, watered: false },
+                { id: 3, plantType: null, stage: 0, progress: 0, watered: false },
+                { id: 4, plantType: null, stage: 0, progress: 0, watered: false },
+                { id: 5, plantType: null, stage: 0, progress: 0, watered: false }
+            ],
+            // Danh sách mèo đang nuôi
+            cats: [
+                {
+                    id: 'cat_tabby',
+                    name: 'Mèo Mướp Vàng',
+                    affection: 60,
+                    hunger: 80,
+                    cooldown: 0
+                }
+            ],
+            // Nâng cấp quán
+            upgrades: {
+                machine: { level: 1, max: 5, name: 'Máy Lắc Trà Siêu Tốc', desc: '+10 Xu mỗi ly bán ra', cost: 100 },
+                decor: { level: 1, max: 5, name: 'Đèn Lồng & Nội Thất', desc: 'Tăng tốc độ khách đến quán', cost: 120 },
+                gardenBoost: { level: 1, max: 5, name: 'Phân Bón Hữu Cơ', desc: 'Cây lớn nhanh hơn 25%', cost: 90 }
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. KHỞI TẠO KHÔNG GIAN 3D VỚI THREE.JS (LOW-POLY PASTEL ẤM CÚNG)
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let ambientLight, dirLight, warmPointLights = [];
+        let potMeshes = [];      // Lưu các object 3D của 6 chậu cây
+        let catEntities = [];    // Lưu các object 3D & AI của mèo
+        let customerEntities = []; // Lưu các khách hàng 3D
+        let particles3D = [];    // Hạt hiệu ứng 3D (nước tưới, trái tim, lấp lánh)
+        let lanternMeshes = [];  // Đèn trang trí
+        let teaCupOnCounter = null; // Ly trà sữa hiển thị trên quầy khi pha
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const clickableObjects = []; // Danh sách object 3D có thể click trực tiếp
+
+        // Các góc nhìn Camera preset
+        const CAMERA_VIEWS = {
+            overview: { pos: new THREE.Vector3(11, 9.5, 12), target: new THREE.Vector3(0, 1.2, 0) },
+            counter:  { pos: new THREE.Vector3(0.5, 4.2, 5.2), target: new THREE.Vector3(-1.5, 1.5, -2.5) },
+            garden:   { pos: new THREE.Vector3(8.5, 5.5, 4.5), target: new THREE.Vector3(5.2, 0.8, 0.5) },
+            cats:     { pos: new THREE.Vector3(-5.5, 4.2, 6.5), target: new THREE.Vector3(-2.5, 0.6, 2.2) }
+        };
+        let targetCamPos = null;
+        let targetCamLook = null;
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+
+            // 1. Scene & Sương mù pastel nhẹ nhàng
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xffe8d6);
+            scene.fog = new THREE.FogExp2(0xffe8d6, 0.022);
+
+            // 2. Camera
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(CAMERA_VIEWS.overview.pos);
+
+            // 3. Renderer với bóng đổ mềm mại
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            container.appendChild(renderer.domElement);
+
+            // 4. Controls mượt mà
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.target.copy(CAMERA_VIEWS.overview.target);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI / 2 - 0.05; // Không cho chui xuống dưới sàn
+            controls.minDistance = 4;
+            controls.maxDistance = 22;
+
+            // Hủy tự động di chuyển camera nếu người dùng tự kéo chuột
+            controls.addEventListener('start', () => {
+                targetCamPos = null;
+                targetCamLook = null;
+            });
+
+            // 5. Ánh sáng ấm áp
+            setupLights();
+
+            // 6. Xây dựng kiến trúc Quán Trà Sữa & Sân Vườn 3D
+            buildCafeEnvironment();
+
+            // 7. Khởi tạo các chậu cây 3D
+            buildGardenPots3D();
+
+            // 8. Khởi tạo Mèo 3D ban đầu
+            gameState.cats.forEach(catData => spawnCat3D(catData));
+
+            // 9. Sự kiện Resize & Click trên Canvas 3D
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('pointerdown', onPointerDown);
+            initPlayerCharacter();
+            initPlayerControls();
+        }
+
+        function setupLights() {
+            ambientLight = new THREE.AmbientLight(0xfff1e6, 0.72);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xfff3d1, 0.95);
+            dirLight.position.set(10, 16, 10);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 1;
+            dirLight.shadow.camera.far = 40;
+            const d = 11;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.001;
+            scene.add(dirLight);
+
+            // Đèn ấm trong quầy pha chế
+            const counterLight = new THREE.PointLight(0xffb703, 0.7, 9);
+            counterLight.position.set(-1.5, 3.4, -2.2);
+            scene.add(counterLight);
+            warmPointLights.push(counterLight);
+
+            // Đèn góc mèo
+            const catLight = new THREE.PointLight(0xffccd5, 0.5, 8);
+            catLight.position.set(-3, 2.8, 2.5);
+            scene.add(catLight);
+            warmPointLights.push(catLight);
+        }
+
+        // Helper tạo khối hộp bo góc / chuẩn nhanh
+        function createBox(w, h, d, color, x, y, z, castShadow = true, receiveShadow = true) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = castShadow;
+            mesh.receiveShadow = receiveShadow;
+            return mesh;
+        }
+
+        function buildCafeEnvironment() {
+            const worldGroup = new THREE.Group();
+
+            // Nền cỏ xanh tự nhiên xung quanh quán
+            const grassGeo = new THREE.CylinderGeometry(24, 24, 0.4, 48);
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.92 });
+            const grass = new THREE.Mesh(grassGeo, grassMat);
+            grass.position.set(1, -0.25, 0);
+            grass.receiveShadow = true;
+            worldGroup.add(grass);
+
+            // Lối đi đá cuội dẫn vào cửa quán
+            for (let s = 0; s < 6; s++) {
+                const stone = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.55 + (s % 2) * 0.1, 0.6, 0.08, 12),
+                    new THREE.MeshStandardMaterial({ map: textures.patio, roughness: 0.85 })
+                );
+                stone.scale.set(1.3, 1, 0.85);
+                stone.position.set(0.6 + Math.sin(s * 0.8) * 0.25, -0.02, 5.2 + s * 0.95);
+                stone.receiveShadow = true;
+                worldGroup.add(stone);
+            }
+
+            // Sàn gỗ sồi vân nổi ấm áp của tiệm trà sữa (x từ -5.5 đến 2.5, z từ -4.5 đến 4.5)
+            const floorGeo = new THREE.BoxGeometry(8.2, 0.25, 9.2);
+            const floorMat = new THREE.MeshStandardMaterial({
+                map: textures.wood,
+                bumpMap: textures.wood,
+                bumpScale: 0.02,
+                roughness: 0.55,
+                metalness: 0.05
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.position.set(-1.5, 0.05, 0);
+            floor.receiveShadow = true;
+            worldGroup.add(floor);
+
+            // Thảm tròn hồng pastel dễ thương ở khu vực mèo chơi
+            const rugGeo = new THREE.CylinderGeometry(1.7, 1.7, 0.05, 32);
+            const rugMat = new THREE.MeshStandardMaterial({ color: 0xffccd5, roughness: 0.95 });
+            const rug = new THREE.Mesh(rugGeo, rugMat);
+            rug.position.set(-2.8, 0.19, 2.0);
+            rug.receiveShadow = true;
+            worldGroup.add(rug);
+
+            // Đệm ngủ cho mèo
+            const cushionGeo = new THREE.CylinderGeometry(0.75, 0.85, 0.22, 24);
+            const cushionMat = new THREE.MeshStandardMaterial({ color: 0xff8fa3, roughness: 0.85 });
+            const cushion = new THREE.Mesh(cushionGeo, cushionMat);
+            cushion.position.set(-3.3, 0.28, 2.3);
+            cushion.castShadow = true;
+            cushion.receiveShadow = true;
+            worldGroup.add(cushion);
+
+            // Tường sau (màu kem vani) & Tường trái
+            const backWall = createBox(8.4, 4.2, 0.3, 0xfff3e0, -1.5, 2.1, -4.5);
+            worldGroup.add(backWall);
+
+            const leftWall = createBox(0.3, 4.2, 9.2, 0xffe5d9, -5.5, 2.1, 0);
+            worldGroup.add(leftWall);
+
+            // Cửa sổ lớn bên tường trái đón nắng
+            const winFrame = createBox(0.38, 1.8, 2.6, 0xd4a373, -5.48, 2.3, 0.5);
+            const winGlass = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 1.5, 2.3),
+                new THREE.MeshStandardMaterial({ color: 0xcaf0f8, emissive: 0x90e0ef, emissiveIntensity: 0.25, roughness: 0.15 })
+            );
+            winGlass.position.set(-5.48, 2.3, 0.5);
+            worldGroup.add(winFrame, winGlass);
+
+            // Bảng hiệu quán dễ thương trên tường sau
+            const signBoard = createBox(3.4, 0.9, 0.18, 0xffb5a7, -1.5, 3.3, -4.3);
+            const signTrim = createBox(3.6, 1.05, 0.12, 0xd4a373, -1.5, 3.3, -4.33);
+            worldGroup.add(signBoard, signTrim);
+
+            // Icon ly trà sữa 3D khổng lồ trang trí trên bảng hiệu
+            const logoCup = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.17, 0.5, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfde047 })
+            );
+            logoCup.position.set(-2.7, 3.3, -4.15);
+            const logoStraw = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.04, 0.04, 0.35, 8),
+                new THREE.MeshStandardMaterial({ color: 0xf43f5e })
+            );
+            logoStraw.position.set(-2.65, 3.6, -4.15);
+            logoStraw.rotation.z = -0.25;
+            worldGroup.add(logoCup, logoStraw);
+
+            // Kệ gỗ phía sau quầy pha chế chứa các hũ trân châu & dây leo thường xuân rủ
+            const shelf1 = createBox(4.2, 0.12, 0.5, 0xd4a373, -1.5, 2.2, -4.15);
+            const shelf2 = createBox(4.2, 0.12, 0.5, 0xd4a373, -1.5, 1.55, -4.15);
+            worldGroup.add(shelf1, shelf2);
+
+            const jarColors = [0x3f2e3e, 0x84a98c, 0xf4a261, 0xe76f51, 0xf9c74f, 0xffafcc];
+            jarColors.forEach((col, i) => {
+                const jar = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.18, 0.18, 0.36, 14),
+                    new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 })
+                );
+                jar.position.set(-3.1 + i * 0.62, 2.42, -4.15);
+                jar.castShadow = true;
+                worldGroup.add(jar);
+            });
+
+            // QUẦY PHA CHẾ CHÍNH (Counter) mặt đá cẩm thạch trắng & thân gỗ
+            const counterBody = new THREE.Mesh(
+                new THREE.BoxGeometry(4.6, 1.15, 1.1),
+                new THREE.MeshStandardMaterial({ map: textures.wood, color: 0xfec89a, roughness: 0.65 })
+            );
+            counterBody.position.set(-1.5, 0.72, -2.3);
+            counterBody.castShadow = true;
+            counterBody.receiveShadow = true;
+
+            const counterTop = createBox(4.8, 0.14, 1.25, 0xffffff, -1.5, 1.35, -2.3);
+            worldGroup.add(counterBody, counterTop);
+
+            // Máy lắc trà & máy ép nắp trên quầy
+            const shakerMachine = createBox(0.55, 0.7, 0.55, 0xff8fa3, -3.1, 1.75, -2.3);
+            const registerBox = createBox(0.5, 0.4, 0.45, 0xfde68a, -0.1, 1.6, -2.2);
+            worldGroup.add(shakerMachine, registerBox);
+
+            // Ly trà sữa mẫu đặt trên quầy
+            teaCupOnCounter = new THREE.Group();
+            const cBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.13, 0.42, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfde68a, transparent: true, opacity: 0.9 })
+            );
+            const cLid = new THREE.Mesh(
+                new THREE.SphereGeometry(0.18, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+                new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 })
+            );
+            cLid.position.y = 0.21;
+            const cStraw = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.03, 0.03, 0.32, 8),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b })
+            );
+            cStraw.position.set(0.05, 0.32, 0);
+            cStraw.rotation.z = -0.2;
+            teaCupOnCounter.add(cBody, cLid, cStraw);
+            teaCupOnCounter.position.set(-1.5, 1.64, -2.2);
+            teaCupOnCounter.visible = false;
+            worldGroup.add(teaCupOnCounter);
+
+            // BỘ BÀN GHẾ CHO KHÁCH NGỒI THƯỞNG THỨC TRÀ SỮA
+            createCafeTableSet(worldGroup, 0.8, 2.2);
+
+            // KHUNG CỬA RA VÀO PHÍA TRƯỚC (z = 4.5, x = 0.5)
+            const doorFrameL = createBox(0.25, 2.6, 0.3, 0xd4a373, -0.4, 1.4, 4.45);
+            const doorFrameR = createBox(0.25, 2.6, 0.3, 0xd4a373, 1.6, 1.4, 4.45);
+            const doorTop = createBox(2.25, 0.25, 0.3, 0xd4a373, 0.6, 2.7, 4.45);
+            const awning = createBox(2.6, 0.2, 0.9, 0xff8fa3, 0.6, 2.75, 4.8);
+            awning.rotation.x = 0.25;
+            worldGroup.add(doorFrameL, doorFrameR, doorTop, awning);
+
+            // SÂN VƯỜN / HIÊN NẮNG TRỒNG CÂY BÊN PHẢI (x từ 2.7 đến 7.6) với gạch lát sân vườn
+            const patioGeo = new THREE.BoxGeometry(4.8, 0.22, 7.6);
+            const patioMat = new THREE.MeshStandardMaterial({
+                map: textures.patio,
+                bumpMap: textures.patio,
+                bumpScale: 0.025,
+                roughness: 0.85
+            });
+            const patioFloor = new THREE.Mesh(patioGeo, patioMat);
+            patioFloor.position.set(5.1, 0.04, 0.2);
+            patioFloor.receiveShadow = true;
+            worldGroup.add(patioFloor);
+
+            // Giàn gỗ Pergola trên sân vườn với dây leo rủ xuống chân thực
+            buildPergolaAndVines(worldGroup);
+
+            // Hàng rào gỗ trắng thấp bao quanh vườn
+            const fenceBack = createBox(4.8, 0.7, 0.15, 0xfff8f0, 5.1, 0.45, -3.5);
+            const fenceRight = createBox(0.15, 0.7, 7.6, 0xfff8f0, 7.45, 0.45, 0.2);
+            worldGroup.add(fenceBack, fenceRight);
+
+            // CÂY CẢNH NỘI THẤT SIÊU THỰC TRONG CHẬU GỐM SỨ
+            // 1. Cây Monstera (Trầu bà lá xẻ) đặt cạnh quầy pha chế
+            createMonsteraPlant(worldGroup, -4.5, 0.18, -3.4, 1.15);
+            // 2. Cây Bàng Singapore (Fiddle Leaf Fig) đặt gần cửa sổ đón nắng
+            createFiddleLeafFig(worldGroup, -4.6, 0.18, -0.4, 1.1);
+            // 3. Cây Monstera nhỏ góc bàn khách
+            createMonsteraPlant(worldGroup, 1.8, 0.18, -3.5, 0.9);
+            // 4. Dây leo thường xuân rủ từ kệ gỗ quầy bar
+            createHangingIvy(worldGroup, -3.4, 2.2, -3.95, 5);
+            createHangingIvy(worldGroup, 0.4, 2.2, -3.95, 5);
+
+            // Dây đèn lồng trang trí lung linh treo trên cao
+            const lanternPositions = [
+                [-3.5, 3.7, -1.0], [-1.5, 3.7, -1.0], [0.5, 3.7, -1.0],
+                [3.5, 3.25, -2.5], [6.5, 3.25, -2.5], [5.0, 3.25, 2.5]
+            ];
+            lanternPositions.forEach(([lx, ly, lz]) => {
+                const lantern = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.22, 14, 14),
+                    new THREE.MeshStandardMaterial({
+                        color: 0xffd166,
+                        emissive: 0xff9f1c,
+                        emissiveIntensity: 0.4,
+                        roughness: 0.3
+                    })
+                );
+                lantern.position.set(lx, ly, lz);
+                worldGroup.add(lantern);
+                lanternMeshes.push(lantern);
+            });
+
+            // CÂY CẢNH NGOẠI THẤT ĐA TẦNG TÁN & BỤI HOA CẨM TÚ CẦU
+            createRealisticCherryTree(worldGroup, -7.2, 0, -5.2, 1.25, true);  // Cây hoa anh đào hồng rực
+            createRealisticCherryTree(worldGroup, 9.2, 0, -4.5, 1.35, false);  // Cây bóng mát xanh nhiều tầng
+            createRealisticCherryTree(worldGroup, 8.8, 0, 4.8, 1.1, true);     // Cây hoa anh đào góc vườn
+            createRealisticCherryTree(worldGroup, -7.5, 0, 4.5, 1.15, false);
+
+            // Bụi hoa cẩm tú cầu & cỏ dại ven lối đi
+            createHydrangeaBush(worldGroup, -1.4, 0, 5.1, 0x93c5fd);
+            createHydrangeaBush(worldGroup, 2.4, 0, 5.0, 0xf9a8d4);
+            createHydrangeaBush(worldGroup, 8.0, 0, -1.2, 0xc4b5fd);
+            createHydrangeaBush(worldGroup, 8.0, 0, 1.8, 0xfda4af);
+
+            scene.add(worldGroup);
+        }
+
+        // --- CÁC HÀM DỰNG CÂY CẢNH CHÂN THỰC (BOTANICAL 3D GENERATORS) ---
+        function createMonsteraPlant(parent, x, y, z, scale = 1) {
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+            group.scale.setScalar(scale);
+
+            // Chậu gốm sứ trắng sọc vàng sang trọng
+            const pot = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.42, 0.32, 0.55, 24),
+                new THREE.MeshStandardMaterial({ color: 0xfff8f0, roughness: 0.35, metalness: 0.05 })
+            );
+            pot.position.y = 0.275;
+            pot.castShadow = true;
+            pot.receiveShadow = true;
+
+            const goldBand = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.425, 0.425, 0.06, 24),
+                new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.6 })
+            );
+            goldBand.position.y = 0.48;
+
+            const soil = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.39, 0.39, 0.06, 20),
+                new THREE.MeshStandardMaterial({ map: textures.soil, roughness: 1.0 })
+            );
+            soil.position.y = 0.52;
+            group.add(pot, goldBand, soil);
+
+            // Tạo 9 cành & lá Monstera xẻ thùy uốn cong tự nhiên
+            const leafMat = new THREE.MeshStandardMaterial({
+                map: textures.monstera,
+                alphaTest: 0.35,
+                side: THREE.DoubleSide,
+                roughness: 0.45
+            });
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+
+            const foliagePivot = new THREE.Group();
+            foliagePivot.position.y = 0.52;
+
+            for (let i = 0; i < 9; i++) {
+                const angle = (i / 9) * Math.PI * 2 + (i % 2) * 0.2;
+                const height = 0.55 + (i % 3) * 0.25;
+                const spread = 0.35 + (i % 3) * 0.14;
+
+                // Cuống lá cong bằng TubeGeometry
+                const curve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(0, 0, 0),
+                    new THREE.Vector3(Math.cos(angle) * spread * 0.4, height * 0.65, Math.sin(angle) * spread * 0.4),
+                    new THREE.Vector3(Math.cos(angle) * spread, height, Math.sin(angle) * spread)
+                ]);
+                const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.022, 6, false), stemMat);
+                stem.castShadow = true;
+                foliagePivot.add(stem);
+
+                // Phiến lá Monstera uốn cong nhẹ
+                const leafGeo = new THREE.PlaneGeometry(0.55, 0.62, 4, 4);
+                const posAttr = leafGeo.attributes.position;
+                for (let v = 0; v < posAttr.count; v++) {
+                    const lx = posAttr.getX(v);
+                    const ly = posAttr.getY(v);
+                    posAttr.setZ(v, -Math.pow(lx * 1.5, 2) * 0.18 - Math.pow(ly * 1.2, 2) * 0.12);
+                }
+                leafGeo.computeVertexNormals();
+
+                const leaf = new THREE.Mesh(leafGeo, leafMat);
+                leaf.position.set(Math.cos(angle) * spread, height, Math.sin(angle) * spread);
+                leaf.rotation.y = -angle + Math.PI / 2;
+                leaf.rotation.x = 0.65 + (i % 2) * 0.2;
+                leaf.castShadow = true;
+                foliagePivot.add(leaf);
+            }
+
+            group.add(foliagePivot);
+            swayingFoliage.push({ mesh: foliagePivot, speed: 1.4, amp: 0.03, phase: x });
+            parent.add(group);
+        }
+
+        function createFiddleLeafFig(parent, x, y, z, scale = 1) {
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+            group.scale.setScalar(scale);
+
+            // Chậu gốm xanh ngọc bích
+            const pot = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.38, 0.28, 0.52, 20),
+                new THREE.MeshStandardMaterial({ color: 0x99f6e4, roughness: 0.4 })
+            );
+            pot.position.y = 0.26;
+            pot.castShadow = true;
+
+            const soil = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.35, 0.35, 0.05, 18),
+                new THREE.MeshStandardMaterial({ map: textures.soil, roughness: 1.0 })
+            );
+            soil.position.y = 0.5;
+            group.add(pot, soil);
+
+            // Thân gỗ mảnh phân nhánh
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 1.35, 8), trunkMat);
+            trunk.position.y = 1.15;
+            trunk.castShadow = true;
+            group.add(trunk);
+
+            const leafMat = new THREE.MeshStandardMaterial({
+                map: textures.broadLeaf,
+                alphaTest: 0.35,
+                side: THREE.DoubleSide,
+                roughness: 0.4
+            });
+
+            const crown = new THREE.Group();
+            crown.position.y = 1.1;
+
+            for (let i = 0; i < 14; i++) {
+                const angle = i * 2.39996; // Góc vàng Fibonacci phân bố lá tự nhiên
+                const yOff = (i / 14) * 0.85;
+                const radius = 0.28 - (i / 14) * 0.12;
+
+                const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.52), leafMat);
+                leaf.position.set(Math.cos(angle) * radius, yOff, Math.sin(angle) * radius);
+                leaf.rotation.y = -angle + Math.PI / 2;
+                leaf.rotation.x = 0.55;
+                leaf.castShadow = true;
+                crown.add(leaf);
+            }
+
+            group.add(crown);
+            swayingFoliage.push({ mesh: crown, speed: 1.2, amp: 0.025, phase: z });
+            parent.add(group);
+        }
+
+        function createHangingIvy(parent, x, y, z, strands = 5) {
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+
+            const leafMat = new THREE.MeshStandardMaterial({
+                map: textures.broadLeaf,
+                alphaTest: 0.35,
+                side: THREE.DoubleSide,
+                roughness: 0.5
+            });
+
+            for (let s = 0; s < strands; s++) {
+                const strandGroup = new THREE.Group();
+                strandGroup.position.set((s - strands / 2) * 0.18, 0, (s % 2) * 0.08);
+                const len = 4 + (s % 3);
+                for (let k = 0; k < len; k++) {
+                    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.2), leafMat);
+                    leaf.position.set((k % 2 === 0 ? 0.05 : -0.05), -k * 0.16 - 0.1, 0.04);
+                    leaf.rotation.z = k % 2 === 0 ? -0.4 : 0.4;
+                    leaf.rotation.x = 0.25;
+                    strandGroup.add(leaf);
+                }
+                swayingFoliage.push({ mesh: strandGroup, speed: 1.8, amp: 0.05, phase: s * 0.9 });
+                group.add(strandGroup);
+            }
+            parent.add(group);
+        }
+
+        function buildPergolaAndVines(parent) {
+            const woodMat = new THREE.MeshStandardMaterial({ map: textures.wood, color: 0xb07d56, roughness: 0.75 });
+            // 4 cột gỗ đứng
+            [[2.9, -3.3], [7.2, -3.3], [2.9, 3.7], [7.2, 3.7]].forEach(([px, pz]) => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.3, 0.18), woodMat);
+                post.position.set(px, 1.75, pz);
+                post.castShadow = true;
+                parent.add(post);
+            });
+            // Các thanh xà ngang trên mái giàn hoa
+            for (let z = -3.3; z <= 3.7; z += 1.0) {
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 0.12), woodMat);
+                beam.position.set(5.05, 3.4, z);
+                beam.castShadow = true;
+                parent.add(beam);
+            }
+            // Dây leo thường xuân rủ xuống từ giàn gỗ
+            createHangingIvy(parent, 3.4, 3.35, -3.3, 6);
+            createHangingIvy(parent, 6.6, 3.35, -3.3, 6);
+            createHangingIvy(parent, 7.2, 3.35, 0.2, 6);
+        }
+
+        function createRealisticCherryTree(parent, x, y, z, scale = 1, isBlossom = true) {
+            const tree = new THREE.Group();
+            tree.position.set(x, y, z);
+            tree.scale.setScalar(scale);
+
+            const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+            // Thân chính uốn nhẹ
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 2.2, 12), barkMat);
+            trunk.position.y = 1.1;
+            trunk.castShadow = true;
+            tree.add(trunk);
+
+            // 3 nhánh chính tỏa ra
+            const crownGroup = new THREE.Group();
+            crownGroup.position.y = 2.0;
+
+            const branchDirs = [
+                [0.65, 0.85, 0.45],
+                [-0.7, 0.9, 0.35],
+                [0.1, 1.0, -0.75]
+            ];
+
+            const foliageTex = isBlossom ? textures.blossomLeaf : textures.broadLeaf;
+            const clusterMat = new THREE.MeshStandardMaterial({
+                map: foliageTex,
+                alphaTest: 0.35,
+                side: THREE.DoubleSide,
+                roughness: 0.65
+            });
+
+            branchDirs.forEach(([bx, by, bz]) => {
+                const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.15, 1.2, 8), barkMat);
+                branch.position.set(bx * 0.45, by * 0.45, bz * 0.45);
+                branch.lookAt(bx * 2, by * 2 + 2.0, bz * 2);
+                branch.rotateX(Math.PI / 2);
+                branch.castShadow = true;
+                crownGroup.add(branch);
+
+                // Tạo cụm tán lá đan xen nhiều lớp (Billboard / Crossed foliage planes) cho độ chân thực cao
+                for (let c = 0; c < 12; c++) {
+                    const leafCard = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), clusterMat);
+                    leafCard.position.set(
+                        bx + (Math.random() - 0.5) * 1.35,
+                        by + (Math.random() - 0.5) * 0.95,
+                        bz + (Math.random() - 0.5) * 1.35
+                    );
+                    leafCard.rotation.set(
+                        (Math.random() - 0.5) * 1.4,
+                        Math.random() * Math.PI * 2,
+                        (Math.random() - 0.5) * 1.4
+                    );
+                    leafCard.castShadow = true;
+                    crownGroup.add(leafCard);
+                }
+            });
+
+            tree.add(crownGroup);
+            swayingFoliage.push({ mesh: crownGroup, speed: 0.9, amp: 0.035, phase: x + z });
+            parent.add(tree);
+        }
+
+        function createHydrangeaBush(parent, x, y, z, flowerColor) {
+            const bush = new THREE.Group();
+            bush.position.set(x, y, z);
+
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+            const flowerMat = new THREE.MeshStandardMaterial({ color: flowerColor, roughness: 0.6 });
+
+            // Tán lá bụi thấp
+            for (let i = 0; i < 5; i++) {
+                const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35, 1), leafMat);
+                mound.position.set((Math.random() - 0.5) * 0.45, 0.25, (Math.random() - 0.5) * 0.45);
+                mound.castShadow = true;
+                bush.add(mound);
+            }
+            // Các cụm hoa tròn nở rộ
+            for (let f = 0; f < 7; f++) {
+                const ang = (f / 7) * Math.PI * 2;
+                const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 1), flowerMat);
+                bloom.position.set(Math.cos(ang) * 0.32, 0.42 + (f % 2) * 0.1, Math.sin(ang) * 0.32);
+                bloom.castShadow = true;
+                bush.add(bloom);
+            }
+            swayingFoliage.push({ mesh: bush, speed: 1.5, amp: 0.02, phase: x });
+            parent.add(bush);
+        }
+
+        function createCafeTableSet(parent, x, z) {
+            const tableGroup = new THREE.Group();
+            const top = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.75, 0.75, 0.1, 24),
+                new THREE.MeshStandardMaterial({ color: 0xfff8f0, roughness: 0.4 })
+            );
+            top.position.y = 0.95;
+            top.castShadow = true;
+            top.receiveShadow = true;
+
+            const leg = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.1, 0.35, 0.9, 14),
+                new THREE.MeshStandardMaterial({ map: textures.wood, color: 0xd4a373 })
+            );
+            leg.position.y = 0.48;
+            leg.castShadow = true;
+            tableGroup.add(top, leg);
+
+            [-1.05, 1.05].forEach(offsetX => {
+                const chair = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.32, 0.28, 0.52, 18),
+                    new THREE.MeshStandardMaterial({ color: 0xffb5a7, roughness: 0.75 })
+                );
+                chair.position.set(offsetX, 0.35, 0);
+                chair.castShadow = true;
+                tableGroup.add(chair);
+            });
+
+            tableGroup.position.set(x, 0.1, z);
+            parent.add(tableGroup);
+        }
+
+        /**
+         * ============================================================================
+         * 5. HỆ THỐNG NHÂN VẬT CHỦ QUÁN 3D (BARISTA PLAYER CONTROLLER & COLLISION)
+         * ============================================================================
+         */
+        const player = {
+            mesh: null,
+            leftArm: null,
+            rightArm: null,
+            leftLeg: null,
+            rightLeg: null,
+            bodyGroup: null,
+            pos: new THREE.Vector3(-1.5, 0.18, -0.8),
+            rotY: 0,
+            walkCycle: 0,
+            stepSoundTimer: 0,
+            nearestInteractable: null
+        };
+
+        const inputKeys = { w: false, a: false, s: false, d: false, shift: false };
+        const joystickVec = { x: 0, y: 0 };
+
+        function initPlayerCharacter() {
+            const root = new THREE.Group();
+            root.position.copy(player.pos);
+
+            const bodyGroup = new THREE.Group();
+            root.add(bodyGroup);
+            player.bodyGroup = bodyGroup;
+
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffe5d9, roughness: 0.6 });
+            const shirtMat = new THREE.MeshStandardMaterial({ color: 0xfff8f0, roughness: 0.7 });
+            const apronMat = new THREE.MeshStandardMaterial({ color: 0x9c6644, roughness: 0.8 }); // Tạp dề Barista nâu ấm
+            const hairMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.75 });
+            const beretMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.65 }); // Mũ nồi đỏ dâu
+
+            // Thân áo + Tạp dề Barista
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.56, 16), shirtMat);
+            torso.position.y = 0.68;
+            torso.castShadow = true;
+
+            const apron = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.28), apronMat);
+            apron.position.set(0, 0.62, 0.04);
+            apron.castShadow = true;
+
+            // Đầu nhân vật
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 20, 18), skinMat);
+            head.position.y = 1.22;
+            head.castShadow = true;
+
+            // Mái tóc bồng bềnh & Mũ nồi Barista nghiêng dễ thương
+            const hair = new THREE.Mesh(
+                new THREE.SphereGeometry(0.305, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+                hairMat
+            );
+            hair.position.y = 1.25;
+            hair.rotation.x = -0.22;
+
+            const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.1, 18), beretMat);
+            beret.position.set(0.06, 1.5, -0.02);
+            beret.rotation.z = -0.18;
+            beret.castShadow = true;
+
+            // Mắt & Má hồng biểu cảm
+            const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+            eyeL.position.set(-0.1, 1.22, 0.26);
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+            eyeR.position.set(0.1, 1.22, 0.26);
+
+            const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fa3 });
+            const blushL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), blushMat);
+            blushL.scale.set(1.2, 0.6, 0.3);
+            blushL.position.set(-0.16, 1.16, 0.24);
+            const blushR = blushL.clone();
+            blushR.position.set(0.16, 1.16, 0.24);
+
+            bodyGroup.add(torso, apron, head, hair, beret, eyeL, eyeR, blushL, blushR);
+
+            // Hai tay có khớp vai để vung khi bước đi
+            const armGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.42, 10);
+            armGeo.translate(0, -0.18, 0);
+
+            const leftArm = new THREE.Mesh(armGeo, skinMat);
+            leftArm.position.set(-0.28, 0.9, 0);
+            leftArm.castShadow = true;
+
+            const rightArm = new THREE.Mesh(armGeo, skinMat);
+            rightArm.position.set(0.28, 0.9, 0);
+            rightArm.castShadow = true;
+
+            bodyGroup.add(leftArm, rightArm);
+            player.leftArm = leftArm;
+            player.rightArm = rightArm;
+
+            // Hai chân có khớp hông để bước đi tự nhiên
+            const legGeo = new THREE.CylinderGeometry(0.08, 0.075, 0.42, 10);
+            legGeo.translate(0, -0.2, 0);
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+
+            const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+            leftLeg.position.set(-0.11, 0.42, 0);
+            leftLeg.castShadow = true;
+
+            const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+            rightLeg.position.set(0.11, 0.42, 0);
+            rightLeg.castShadow = true;
+
+            root.add(leftLeg, rightLeg);
+            player.leftLeg = leftLeg;
+            player.rightLeg = rightLeg;
+
+            // Vòng sáng định vị nhẹ dưới chân nhân vật
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.32, 0.38, 24),
+                new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.02;
+            root.add(ring);
+
+            scene.add(root);
+            player.mesh = root;
+        }
+
+        function initPlayerControls() {
+            // Bàn phím WASD / Mũi tên / Shift / E / Space
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') inputKeys.w = true;
+                if (k === 's' || e.key === 'ArrowDown') inputKeys.s = true;
+                if (k === 'a' || e.key === 'ArrowLeft') inputKeys.a = true;
+                if (k === 'd' || e.key === 'ArrowRight') inputKeys.d = true;
+                if (e.key === 'Shift') inputKeys.shift = true;
+
+                if (k === 'e' || e.code === 'Space') {
+                    if (player.nearestInteractable) {
+                        e.preventDefault();
+                        triggerProximityAction();
+                    }
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') inputKeys.w = false;
+                if (k === 's' || e.key === 'ArrowDown') inputKeys.s = false;
+                if (k === 'a' || e.key === 'ArrowLeft') inputKeys.a = false;
+                if (k === 'd' || e.key === 'ArrowRight') inputKeys.d = false;
+                if (e.key === 'Shift') inputKeys.shift = false;
+            });
+
+            // Joystick ảo cảm ứng / chuột
+            const zone = document.getElementById('joystick-zone');
+            const knob = document.getElementById('joystick-knob');
+            let dragging = false;
+            const maxRadius = 36;
+
+            function handleMove(clientX, clientY) {
+                const rect = zone.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                let dx = clientX - cx;
+                let dy = clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxRadius) {
+                    dx = (dx / dist) * maxRadius;
+                    dy = (dy / dist) * maxRadius;
+                }
+                knob.style.transform = `translate(${dx}px, ${dy}px)`;
+                joystickVec.x = dx / maxRadius;
+                joystickVec.y = dy / maxRadius;
+            }
+
+            zone.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                dragging = true;
+                zone.setPointerCapture(e.pointerId);
+                handleMove(e.clientX, e.clientY);
+            });
+
+            zone.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                e.stopPropagation();
+                handleMove(e.clientX, e.clientY);
+            });
+
+            const resetJoystick = (e) => {
+                if (!dragging) return;
+                dragging = false;
+                knob.style.transform = `translate(0px, 0px)`;
+                joystickVec.x = 0;
+                joystickVec.y = 0;
+            };
+            zone.addEventListener('pointerup', resetJoystick);
+            zone.addEventListener('pointercancel', resetJoystick);
+        }
+
+        // Kiểm tra va chạm hình chữ nhật AABB với các đồ vật & tường trong quán
+        function checkCollision(nx, nz) {
+            const r = 0.34; // Bán kính va chạm của nhân vật
+
+            // Giới hạn khung ngoài toàn khu vực quán + sân vườn (x: -4.9 -> 7.0, z: -3.9 -> 4.0)
+            if (nx < -4.9 || nx > 7.0 || nz < -3.9 || nz > 4.0) return true;
+
+            // Tường ngăn giữa nhà và sân vườn (x ~ 2.55), chừa lối đi mở rộng ở giữa (z từ -1.5 đến 2.2)
+            if (nx > 2.2 && nx < 2.95) {
+                if (nz < -1.5 || nz > 2.2) return true;
+            }
+
+            // Các khối vật thể (Quầy pha chế, Bàn ghế, Chậu cây nội thất)
+            const obstacles = [
+                { minX: -4.0, maxX: 1.0, minZ: -3.0, maxZ: -1.65 }, // Quầy pha chế
+                { minX: -0.1, maxX: 1.7, minZ: 1.35, maxZ: 3.05 },  // Bàn ghế khách
+                { minX: -5.1, maxX: -3.9, minZ: -4.0, maxZ: -2.8 }, // Chậu Monstera góc trái
+                { minX: -5.1, maxX: -4.0, minZ: -1.0, maxZ: 0.2 }   // Chậu Bàng Singapore
+            ];
+
+            for (const box of obstacles) {
+                if (nx + r > box.minX && nx - r < box.maxX && nz + r > box.minZ && nz - r < box.maxZ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function updatePlayer(dt, elapsed) {
+            if (!player.mesh) return;
+
+            // Tính vector hướng di chuyển theo góc nhìn Camera hiện tại
+            let moveX = (inputKeys.d ? 1 : 0) - (inputKeys.a ? 1 : 0) + joystickVec.x;
+            let moveZ = (inputKeys.s ? 1 : 0) - (inputKeys.w ? 1 : 0) + joystickVec.y;
+
+            const inputMag = Math.min(1, Math.hypot(moveX, moveZ));
+            const isRunning = inputKeys.shift && inputMag > 0.1;
+            const speed = (isRunning ? 5.6 : 3.4) * inputMag;
+
+            if (inputMag > 0.08) {
+                // Xoay hướng di chuyển theo hướng ngang của camera
+                const camDir = new THREE.Vector3();
+                camera.getWorldDirection(camDir);
+                camDir.y = 0;
+                camDir.normalize();
+                const camRight = new THREE.Vector3().crossVectors(camDir, new THREE.Vector3(0, 1, 0)).normalize();
+
+                const worldMove = new THREE.Vector3()
+                    .addScaledVector(camRight, moveX)
+                    .addScaledVector(camDir, -moveZ)
+                    .normalize();
+
+                const stepX = worldMove.x * speed * dt;
+                const stepZ = worldMove.z * speed * dt;
+
+                // Trượt mượt theo từng trục X / Z nếu chạm tường
+                if (!checkCollision(player.pos.x + stepX, player.pos.z)) {
+                    player.pos.x += stepX;
+                }
+                if (!checkCollision(player.pos.x, player.pos.z + stepZ)) {
+                    player.pos.z += stepZ;
+                }
+
+                // Xoay nhân vật mượt mà về hướng di chuyển
+                const targetAngle = Math.atan2(worldMove.x, worldMove.z);
+                let diff = targetAngle - player.rotY;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                player.rotY += diff * Math.min(1, 14 * dt);
+
+                // Hoạt ảnh bước đi / chạy
+                player.walkCycle += dt * (isRunning ? 16 : 11);
+                const swing = Math.sin(player.walkCycle) * (isRunning ? 0.85 : 0.58);
+                player.leftLeg.rotation.x = swing;
+                player.rightLeg.rotation.x = -swing;
+                player.leftArm.rotation.x = -swing * 0.85;
+                player.rightArm.rotation.x = swing * 0.85;
+                player.bodyGroup.position.y = Math.abs(Math.cos(player.walkCycle)) * 0.06;
+
+                // Âm thanh bước chân & hạt bụi khi chạy
+                player.stepSoundTimer -= dt;
+                if (player.stepSoundTimer <= 0) {
+                    sound.playStep(isRunning);
+                    player.stepSoundTimer = isRunning ? 0.24 : 0.36;
+                    if (isRunning) {
+                        spawn3DSparkles(new THREE.Vector3(player.pos.x, -0.35, player.pos.z), 0xfde68a);
+                    }
+                }
+            } else {
+                // Trạng thái đứng yên thở nhẹ (Idle Breathing)
+                player.leftLeg.rotation.x *= 0.82;
+                player.rightLeg.rotation.x *= 0.82;
+                player.leftArm.rotation.x *= 0.82;
+                player.rightArm.rotation.x *= 0.82;
+                player.bodyGroup.position.y = Math.sin(elapsed * 3.2) * 0.025;
+            }
+
+            player.mesh.position.copy(player.pos);
+            player.mesh.rotation.y = player.rotY;
+
+            // Camera bám theo nhân vật nếu bật chế độ Follow
+            if (cameraFollowPlayer && !targetCamPos) {
+                const desiredTarget = new THREE.Vector3(player.pos.x, player.pos.y + 1.0, player.pos.z);
+                const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+                controls.target.lerp(desiredTarget, Math.min(1, 7 * dt));
+                camera.position.copy(controls.target).add(offset);
+            }
+
+            // Kiểm tra vật thể tương tác gần nhất
+            updateProximityInteraction();
+        }
+
+        function updateProximityInteraction() {
+            let bestAction = null;
+            let minDist = 1.85;
+
+            // 1. Gần Quầy Pha Chế
+            const distCounter = player.pos.distanceTo(new THREE.Vector3(-1.5, 0.18, -1.3));
+            if (distCounter < minDist) {
+                minDist = distCounter;
+                bestAction = { type: 'counter', label: 'Mở Quầy Pha Chế Trà Sữa' };
+            }
+
+            // 2. Gần 6 Chậu Cây Ngoài Vườn
+            potMeshes.forEach((pVisual, idx) => {
+                const d = player.pos.distanceTo(pVisual.group.position);
+                if (d < 1.35 && d < minDist) {
+                    minDist = d;
+                    const pot = gameState.pots[idx];
+                    if (pot.stage === 3) {
+                        bestAction = { type: 'pot', index: idx, label: `Thu Hoạch Chậu #${idx + 1}` };
+                    } else if (pot.plantType && !pot.watered) {
+                        bestAction = { type: 'pot', index: idx, label: `Tưới Nước Chậu #${idx + 1}` };
+                    } else if (!pot.plantType) {
+                        bestAction = { type: 'pot', index: idx, label: `Gieo Hạt Chậu #${idx + 1}` };
+                    }
+                }
+            });
+
+            // 3. Gần Mèo Cưng
+            catEntities.forEach(cEntity => {
+                const d = player.pos.distanceTo(cEntity.mesh.position);
+                if (d < 1.4 && d < minDist) {
+                    minDist = d;
+                    const cData = gameState.cats.find(c => c.id === cEntity.id);
+                    bestAction = { type: 'cat', catId: cEntity.id, label: `Vuốt Ve ${cData ? cData.name : 'Mèo Cưng'}` };
+                }
+            });
+
+            player.nearestInteractable = bestAction;
+            const promptEl = document.getElementById('proximity-prompt');
+            const textEl = document.getElementById('proximity-text');
+
+            if (bestAction) {
+                textEl.textContent = bestAction.label;
+                promptEl.classList.remove('opacity-0', 'scale-90');
+                promptEl.classList.add('opacity-100', 'scale-100');
+            } else {
+                promptEl.classList.add('opacity-0', 'scale-90');
+                promptEl.classList.remove('opacity-100', 'scale-100');
+            }
+        }
+
+        function triggerProximityAction() {
+            const act = player.nearestInteractable;
+            if (!act) return;
+
+            if (act.type === 'counter') {
+                switchTab('brew', false);
+                showToast('🧋 Đang đứng tại Quầy Pha Chế!');
+            } else if (act.type === 'pot') {
+                const pot = gameState.pots[act.index];
+                if (pot.stage === 3) harvestPot(act.index);
+                else if (pot.plantType && !pot.watered) waterPot(act.index);
+                else switchTab('garden', false);
+            } else if (act.type === 'cat') {
+                petCat(act.catId);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. HỆ THỐNG TRỒNG CÂY 3D 4 GIAI ĐOẠN CHI TIẾT (MẦM -> NON -> LÁ -> HOA/QUẢ)
+         * ============================================================================
+         */
+        function buildGardenPots3D() {
+            const potCoords = [
+                [4.0, -1.8], [6.0, -1.8],
+                [4.0,  0.2], [6.0,  0.2],
+                [4.0,  2.2], [6.0,  2.2]
+            ];
+
+            potCoords.forEach(([px, pz], idx) => {
+                const potGroup = new THREE.Group();
+                potGroup.position.set(px, 0.15, pz);
+
+                // Thân chậu đất nung màu cam đất có độ nhám tự nhiên
+                const potMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.55, 0.42, 0.65, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xd97757, roughness: 0.85 })
+                );
+                potMesh.position.y = 0.32;
+                potMesh.castShadow = true;
+                potMesh.receiveShadow = true;
+
+                // Viền chậu
+                const rimMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.6, 0.6, 0.12, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xebb382, roughness: 0.75 })
+                );
+                rimMesh.position.y = 0.62;
+                rimMesh.castShadow = true;
+
+                // Đất trong chậu với texture hạt đất hữu cơ
+                const soilMat = new THREE.MeshStandardMaterial({
+                    map: textures.soil,
+                    bumpMap: textures.soil,
+                    bumpScale: 0.03,
+                    color: 0xffffff,
+                    roughness: 1.0
+                });
+                const soilMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.52, 0.52, 0.08, 20),
+                    soilMat
+                );
+                soilMesh.position.y = 0.61;
+                soilMesh.receiveShadow = true;
+
+                const plantContainer = new THREE.Group();
+                plantContainer.position.y = 0.65;
+
+                potGroup.add(potMesh, rimMesh, soilMesh, plantContainer);
+                scene.add(potGroup);
+
+                potMesh.userData = { type: 'pot', potIndex: idx };
+                rimMesh.userData = { type: 'pot', potIndex: idx };
+                soilMesh.userData = { type: 'pot', potIndex: idx };
+                clickableObjects.push(potMesh, rimMesh, soilMesh);
+
+                potMeshes.push({
+                    group: potGroup,
+                    soilMat,
+                    plantContainer,
+                    lastStage: -1,
+                    lastType: null
+                });
+            });
+
+            updateAllPots3D();
+        }
+
+        function updateAllPots3D() {
+            gameState.pots.forEach((potData, idx) => {
+                const visual = potMeshes[idx];
+                if (!visual) return;
+
+                // Đất ẩm sẫm màu hơn khi tưới nước
+                visual.soilMat.color.setHex(potData.watered ? 0x8c6d53 : 0xd6bfa9);
+
+                if (visual.lastStage === potData.stage && visual.lastType === potData.plantType) return;
+                visual.lastStage = potData.stage;
+                visual.lastType = potData.plantType;
+
+                while (visual.plantContainer.children.length > 0) {
+                    visual.plantContainer.remove(visual.plantContainer.children[0]);
+                }
+
+                if (!potData.plantType || potData.stage === 0) return;
+
+                const info = PLANT_TYPES[potData.plantType];
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.8 });
+                const leafMat = new THREE.MeshStandardMaterial({
+                    map: textures.broadLeaf,
+                    color: info.color,
+                    alphaTest: 0.35,
+                    side: THREE.DoubleSide,
+                    roughness: 0.45
+                });
+
+                if (potData.stage === 1) {
+                    // Giai đoạn 1: Hạt mầm nứt đất & 2 lá mầm cong tự nhiên
+                    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.25, 8), stemMat);
+                    stem.position.y = 0.12;
+                    visual.plantContainer.add(stem);
+
+                    [-1, 1].forEach(dir => {
+                        const cotyledon = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.22), leafMat);
+                        cotyledon.position.set(dir * 0.09, 0.24, 0);
+                        cotyledon.rotation.z = -dir * 0.85;
+                        cotyledon.rotation.x = 0.2;
+                        visual.plantContainer.add(cotyledon);
+                    });
+                } else if (potData.stage === 2) {
+                    // Giai đoạn 2: Cây non nhiều cành nhỏ tỏa lá xanh mướt
+                    for (let b = 0; b < 5; b++) {
+                        const ang = (b / 5) * Math.PI * 2;
+                        const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 0.45, 6), stemMat);
+                        branch.position.set(Math.cos(ang) * 0.08, 0.2, Math.sin(ang) * 0.08);
+                        branch.rotation.z = -Math.cos(ang) * 0.35;
+                        branch.rotation.x = Math.sin(ang) * 0.35;
+                        visual.plantContainer.add(branch);
+
+                        const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.34), leafMat);
+                        leaf.position.set(Math.cos(ang) * 0.22, 0.4, Math.sin(ang) * 0.22);
+                        leaf.rotation.y = -ang + Math.PI / 2;
+                        leaf.rotation.x = 0.65;
+                        leaf.castShadow = true;
+                        visual.plantContainer.add(leaf);
+                    }
+                } else if (potData.stage === 3) {
+                    // Giai đoạn 3: Cây trưởng thành sum suê + Hoa/Quả 3D chi tiết sẵn sàng thu hoạch!
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.085, 0.55, 8), stemMat);
+                    trunk.position.y = 0.27;
+                    trunk.castShadow = true;
+                    visual.plantContainer.add(trunk);
+
+                    // 12 phiến lá gân nổi đan xen thành tán cây sống động
+                    for (let l = 0; l < 12; l++) {
+                        const ang = l * 2.39996;
+                        const h = 0.42 + (l / 12) * 0.48;
+                        const rad = 0.34 - (l / 12) * 0.14;
+                        const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.42), leafMat);
+                        leaf.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+                        leaf.rotation.y = -ang + Math.PI / 2;
+                        leaf.rotation.x = 0.58;
+                        leaf.castShadow = true;
+                        visual.plantContainer.add(leaf);
+                    }
+
+                    // Hoa & Quả đặc trưng theo từng loại cây
+                    const fruitOffsets = [
+                        [0.28, 0.65, 0.22], [-0.28, 0.62, 0.24],
+                        [0.08, 0.88, -0.25], [-0.22, 0.72, -0.26], [0.24, 0.52, -0.2]
+                    ];
+
+                    fruitOffsets.forEach(([fx, fy, fz]) => {
+                        if (potData.plantType === 'jasmine') {
+                            // Bông hoa nhài 5 cánh trắng muốt & nhụy vàng
+                            const flower = new THREE.Group();
+                            flower.position.set(fx, fy, fz);
+                            const petalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef9c3, emissiveIntensity: 0.2 });
+                            for (let p = 0; p < 5; p++) {
+                                const pa = (p / 5) * Math.PI * 2;
+                                const petal = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), petalMat);
+                                petal.scale.set(1.2, 0.35, 0.7);
+                                petal.position.set(Math.cos(pa) * 0.06, 0, Math.sin(pa) * 0.06);
+                                petal.rotation.y = -pa;
+                                flower.add(petal);
+                            }
+                            const center = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+                            flower.add(center);
+                            visual.plantContainer.add(flower);
+                        } else if (potData.plantType === 'tea') {
+                            // Búp trà xanh non 3 lá chụm trên đỉnh cành
+                            const budMat = new THREE.MeshStandardMaterial({ color: 0xa3e635, emissive: 0x65a30d, emissiveIntensity: 0.2 });
+                            const bud = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), budMat);
+                            bud.position.set(fx, fy + 0.05, fz);
+                            visual.plantContainer.add(bud);
+                        } else if (potData.plantType === 'strawberry') {
+                            // Trái dâu tây đỏ mọng hình nón ngược + cuống lá xanh
+                            const berry = new THREE.Mesh(
+                                new THREE.ConeGeometry(0.085, 0.16, 10),
+                                new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.35 })
+                            );
+                            berry.rotation.x = Math.PI;
+                            berry.position.set(fx, fy, fz);
+                            visual.plantContainer.add(berry);
+                        } else {
+                            // Trái đào hồng cam căng mọng
+                            const peach = new THREE.Mesh(
+                                new THREE.SphereGeometry(0.11, 12, 12),
+                                new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0xfdba74, emissiveIntensity: 0.2, roughness: 0.4 })
+                            );
+                            peach.scale.set(1.05, 0.95, 1.0);
+                            peach.position.set(fx, fy, fz);
+                            visual.plantContainer.add(peach);
+                        }
+                    });
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 5. HỆ THỐNG NUÔI MÈO 3D (CHIBI CATS VỚI AI ĐI LẠI & TƯƠNG TÁC)
+         * ============================================================================
+         */
+        function spawnCat3D(catData) {
+            const spec = CAT_CATALOG.find(c => c.id === catData.id) || CAT_CATALOG[0];
+            const catGroup = new THREE.Group();
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.75 });
+            const stripeMat = new THREE.MeshStandardMaterial({ color: spec.stripeColor, roughness: 0.75 });
+            const pinkMat = new THREE.MeshStandardMaterial({ color: 0xff8fa3, roughness: 0.6 });
+            const eyeMat = new THREE.MeshStandardMaterial({ color: spec.eyeColor, roughness: 0.2 });
+
+            // Thân mèo mập ú tròn trịa
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), bodyMat);
+            body.scale.set(1.0, 0.92, 1.28);
+            body.position.set(0, 0.34, 0);
+            body.castShadow = true;
+
+            // Đầu mèo to dễ thương
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 14), bodyMat);
+            head.scale.set(1.12, 0.98, 1.0);
+            head.position.set(0, 0.56, 0.34);
+            head.castShadow = true;
+
+            // Hai tai tam giác
+            const earGeo = new THREE.ConeGeometry(0.11, 0.22, 4);
+            const earL = new THREE.Mesh(earGeo, stripeMat);
+            earL.position.set(-0.18, 0.82, 0.34);
+            earL.rotation.z = 0.22;
+            const earR = new THREE.Mesh(earGeo, stripeMat);
+            earR.position.set(0.18, 0.82, 0.34);
+            earR.rotation.z = -0.22;
+
+            // Mắt tròn long lanh & Mũi hồng
+            const eyeGeo = new THREE.SphereGeometry(0.042, 10, 10);
+            const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+            eyeL.position.set(-0.12, 0.58, 0.63);
+            const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+            eyeR.position.set(0.12, 0.58, 0.63);
+
+            const nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), pinkMat);
+            nose.position.set(0, 0.52, 0.65);
+
+            // 4 chân ngắn cũn
+            const pawGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.2, 10);
+            [[-0.17, 0.24], [0.17, 0.24], [-0.17, -0.24], [0.17, -0.24]].forEach(([px, pz]) => {
+                const paw = new THREE.Mesh(pawGeo, bodyMat);
+                paw.position.set(px, 0.1, pz);
+                paw.castShadow = true;
+                catGroup.add(paw);
+            });
+
+            // Đuôi mèo cong vểnh vẫy vẫy
+            const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.45, 10), stripeMat);
+            tail.position.set(0, 0.48, -0.46);
+            tail.rotation.x = -0.65;
+
+            catGroup.add(body, head, earL, earR, eyeL, eyeR, nose, tail);
+
+            // Vị trí khởi đầu quanh thảm mèo
+            catGroup.position.set(-2.5 + Math.random() * 1.5, 0.18, 1.5 + Math.random() * 1.5);
+            scene.add(catGroup);
+
+            // Cho phép bấm trực tiếp vào mèo 3D để vuốt ve!
+            [body, head].forEach(m => {
+                m.userData = { type: 'cat', catId: catData.id };
+                clickableObjects.push(m);
+            });
+
+            catEntities.push({
+                id: catData.id,
+                mesh: catGroup,
+                tail: tail,
+                targetPos: new THREE.Vector3(-2.5, 0.18, 2.0),
+                waitTimer: 1 + Math.random() * 2,
+                jumpVel: 0
+            });
+        }
+
+        function updateCats3D(dt, elapsed) {
+            catEntities.forEach(cat => {
+                // Đuôi vẫy liên tục
+                cat.tail.rotation.z = Math.sin(elapsed * 6) * 0.35;
+
+                // Hiệu ứng nhảy vui khi được vuốt ve
+                if (cat.jumpVel !== 0 || cat.mesh.position.y > 0.185) {
+                    cat.mesh.position.y += cat.jumpVel * dt;
+                    cat.jumpVel -= 18 * dt;
+                    if (cat.mesh.position.y <= 0.18) {
+                        cat.mesh.position.y = 0.18;
+                        cat.jumpVel = 0;
+                    }
+                }
+
+                // AI đi dạo quanh khu vực trong quán
+                const dist = cat.mesh.position.distanceTo(cat.targetPos);
+                if (dist > 0.15) {
+                    const dir = new THREE.Vector3().subVectors(cat.targetPos, cat.mesh.position).normalize();
+                    cat.mesh.position.addScaledVector(dir, 1.1 * dt);
+                    // Xoay mặt mượt mà theo hướng đi
+                    const targetAngle = Math.atan2(dir.x, dir.z);
+                    cat.mesh.rotation.y = targetAngle;
+                    // Nhún nhảy bước đi
+                    cat.mesh.position.y = 0.18 + Math.abs(Math.sin(elapsed * 10)) * 0.04;
+                } else {
+                    cat.waitTimer -= dt;
+                    if (cat.waitTimer <= 0) {
+                        // Chọn điểm đến mới trong quán (x: -4.2 -> 1.2, z: -0.8 -> 3.4)
+                        cat.targetPos.set(
+                            -4.2 + Math.random() * 5.2,
+                            0.18,
+                            -0.6 + Math.random() * 3.8
+                        );
+                        cat.waitTimer = 2.5 + Math.random() * 4;
+                    }
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 6. HỆ THỐNG KHÁCH HÀNG 3D & ĐƠN HÀNG TRÀ SỮA
+         * ============================================================================
+         */
+        let customerSpawnTimer = 2.0;
+        let nextCustomerId = 1;
+        let selectedCustomerId = null;
+
+        const CUSTOMER_COLORS = [
+            { shirt: 0xff8fa3, hair: 0x4a3525 },
+            { shirt: 0x90dbf4, hair: 0x2b2d42 },
+            { shirt: 0xcdeac0, hair: 0x7f4f24 },
+            { shirt: 0xfde4cf, hair: 0x9d4edd },
+            { shirt: 0xffcfd2, hair: 0x3d405b }
+        ];
+
+        function spawnCustomer() {
+            if (customerEntities.length >= 3) return; // Tối đa 3 khách xếp hàng cùng lúc
+
+            const recipe = RECIPES[Math.floor(Math.random() * RECIPES.length)];
+            const style = CUSTOMER_COLORS[Math.floor(Math.random() * CUSTOMER_COLORS.length)];
+            const custId = nextCustomerId++;
+
+            // Tạo nhân vật 3D Chibi dễ thương
+            const group = new THREE.Group();
+
+            // Thân áo pastel
+            const torso = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.32, 0.68, 16),
+                new THREE.MeshStandardMaterial({ color: style.shirt, roughness: 0.7 })
+            );
+            torso.position.y = 0.52;
+            torso.castShadow = true;
+
+            // Đầu tròn
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.31, 18, 16),
+                new THREE.MeshStandardMaterial({ color: 0xffe5d9, roughness: 0.6 })
+            );
+            head.position.y = 1.12;
+            head.castShadow = true;
+
+            // Tóc / Mũ dễ thương
+            const hair = new THREE.Mesh(
+                new THREE.SphereGeometry(0.325, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+                new THREE.MeshStandardMaterial({ color: style.hair, roughness: 0.8 })
+            );
+            hair.position.y = 1.15;
+            hair.rotation.x = -0.2;
+
+            // Đôi mắt đen tròn
+            const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), eyeMat);
+            eyeL.position.set(-0.1, 1.12, 0.28);
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), eyeMat);
+            eyeR.position.set(0.1, 1.12, 0.28);
+
+            group.add(torso, head, hair, eyeL, eyeR);
+
+            // Xuất phát từ ngoài cửa (x = 0.6, z = 5.5)
+            group.position.set(0.6, 0.18, 5.5);
+            scene.add(group);
+
+            // Tạo bong bóng HTML 2D hiển thị món khách gọi
+            const bubbleEl = document.createElement('div');
+            bubbleEl.className = 'order-bubble glass-panel px-3 py-1.5 rounded-2xl border-2 border-pink-400 cursor-pointer shadow-md text-center';
+            bubbleEl.innerHTML = `
+                <div class="flex items-center gap-1.5">
+                    <span class="text-lg">${recipe.icon}</span>
+                    <div class="text-left">
+                        <div class="text-[11px] font-black text-amber-950 leading-tight">${recipe.name}</div>
+                        <div class="text-[10px] font-bold text-pink-600">+${recipe.price} 🪙</div>
+                    </div>
+                </div>
+            `;
+            bubbleEl.onclick = () => {
+                selectCustomerOrder(custId);
+                switchTab('brew');
+            };
+            document.getElementById('bubbles-layer').appendChild(bubbleEl);
+
+            const custObj = {
+                id: custId,
+                mesh: group,
+                bubbleEl,
+                recipe,
+                state: 'entering', // entering -> waiting -> leaving
+                queueIndex: customerEntities.length,
+                happyJump: 0
+            };
+
+            customerEntities.push(custObj);
+
+            // Tự động chọn đơn nếu chưa chọn đơn nào
+            if (!selectedCustomerId) {
+                selectCustomerOrder(custId);
+            }
+            updateBrewUI();
+        }
+
+        function updateCustomers3D(dt, elapsed) {
+            // Vị trí xếp hàng trước quầy
+            const queueSlots = [
+                new THREE.Vector3(-1.5, 0.18, -1.1),
+                new THREE.Vector3(-0.3, 0.18, -0.4),
+                new THREE.Vector3(0.6, 0.18, 0.5)
+            ];
+
+            for (let i = customerEntities.length - 1; i >= 0; i--) {
+                const c = customerEntities[i];
+
+                if (c.state === 'entering' || c.state === 'waiting') {
+                    const targetSlot = queueSlots[i] || queueSlots[2];
+                    const dist = c.mesh.position.distanceTo(targetSlot);
+
+                    if (dist > 0.1) {
+                        const dir = new THREE.Vector3().subVectors(targetSlot, c.mesh.position).normalize();
+                        c.mesh.position.addScaledVector(dir, 2.2 * dt);
+                        c.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+                        c.mesh.position.y = 0.18 + Math.abs(Math.sin(elapsed * 12)) * 0.06;
+                    } else {
+                        c.state = 'waiting';
+                        // Quay mặt về phía quầy pha chế
+                        c.mesh.rotation.y = Math.PI;
+                        c.mesh.position.y = 0.18 + Math.sin(elapsed * 3 + i) * 0.02;
+                    }
+                } else if (c.state === 'leaving') {
+                    // Nhảy vui vẻ lúc mới nhận trà
+                    if (c.happyJump > 0) {
+                        c.mesh.position.y = 0.18 + Math.sin(c.happyJump * Math.PI) * 0.55;
+                        c.happyJump -= dt * 2.2;
+                    } else {
+                        const exitPos = new THREE.Vector3(0.8, 0.18, 6.2);
+                        const dir = new THREE.Vector3().subVectors(exitPos, c.mesh.position).normalize();
+                        c.mesh.position.addScaledVector(dir, 2.6 * dt);
+                        c.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+                        c.mesh.position.y = 0.18 + Math.abs(Math.sin(elapsed * 14)) * 0.06;
+
+                        if (c.mesh.position.z > 5.8) {
+                            scene.remove(c.mesh);
+                            c.bubbleEl.remove();
+                            customerEntities.splice(i, 1);
+                            updateBrewUI();
+                            continue;
+                        }
+                    }
+                }
+
+                // Cập nhật tọa độ 2D của bong bóng order theo đầu nhân vật 3D
+                updateBubbleScreenPosition(c);
+            }
+        }
+
+        function updateBubbleScreenPosition(customer) {
+            if (customer.state === 'leaving') {
+                customer.bubbleEl.style.display = 'none';
+                return;
+            }
+            const headPos = customer.mesh.position.clone();
+            headPos.y += 1.75;
+            headPos.project(camera);
+
+            // Kiểm tra nếu nằm phía sau camera
+            if (headPos.z > 1) {
+                customer.bubbleEl.style.display = 'none';
+                return;
+            }
+
+            const x = (headPos.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-headPos.y * 0.5 + 0.5) * window.innerHeight;
+            customer.bubbleEl.style.display = 'block';
+            customer.bubbleEl.style.left = `${x}px`;
+            customer.bubbleEl.style.top = `${y}px`;
+
+            // Làm nổi bật bong bóng của khách đang được chọn
+            if (customer.id === selectedCustomerId) {
+                customer.bubbleEl.classList.add('ring-4', 'ring-amber-400', 'scale-105');
+            } else {
+                customer.bubbleEl.classList.remove('ring-4', 'ring-amber-400', 'scale-105');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 7. LOGIC GAMEPLAY: PHA CHẾ, TRỒNG CÂY, NUÔI MÈO & NÂNG CẤP
+         * ============================================================================
+         */
+        function selectCustomerOrder(custId) {
+            selectedCustomerId = custId;
+            sound.playPop();
+            updateBrewUI();
+        }
+
+        function selectIngredient(category, value) {
+            gameState.currentCup[category] = value;
+            sound.playPop();
+
+            // Hiển thị ly trà trên quầy 3D
+            if (teaCupOnCounter) {
+                teaCupOnCounter.visible = true;
+                teaCupOnCounter.scale.set(1.2, 1.2, 1.2);
+            }
+
+            // Highlight nút đã chọn
+            document.querySelectorAll(`.${category}-btn`).forEach(btn => {
+                if (btn.dataset.val === value) {
+                    btn.classList.add('border-pink-500', 'ring-2', 'ring-pink-300');
+                } else {
+                    btn.classList.remove('border-pink-500', 'ring-2', 'ring-pink-300');
+                }
+            });
+
+            updateBrewUI();
+        }
+
+        function resetCup() {
+            gameState.currentCup = { base: null, flavor: null, topping: null };
+            if (teaCupOnCounter) teaCupOnCounter.visible = false;
+            document.querySelectorAll('.ing-btn').forEach(btn => {
+                btn.classList.remove('border-pink-500', 'ring-2', 'ring-pink-300');
+            });
+            updateBrewUI();
+        }
+
+        function serveDrink() {
+            const { base, flavor, topping } = gameState.currentCup;
+            if (!base || !flavor || !topping) {
+                showToast('⚠️ Hãy chọn đủ 3 bước: Cốt trà, Hương vị và Topping nhé!');
+                return;
+            }
+
+            // Tìm khách hàng đang chọn (hoặc khách đầu hàng)
+            let targetCust = customerEntities.find(c => c.id === selectedCustomerId && c.state !== 'leaving');
+            if (!targetCust) {
+                targetCust = customerEntities.find(c => c.state !== 'leaving');
+            }
+
+            if (!targetCust) {
+                showToast('👀 Hiện chưa có khách nào đang chờ món!');
+                return;
+            }
+
+            const req = targetCust.recipe;
+            const isExactMatch = (req.base === base && req.flavor === flavor && req.topping === topping);
+
+            sound.playShakeAndPour();
+
+            if (isExactMatch) {
+                // Tính tổng tiền thưởng (Giá gốc + Thưởng nâng cấp máy + Thưởng mèo + Thưởng nguyên liệu vườn tươi)
+                let totalCoins = req.price + (gameState.upgrades.machine.level - 1) * 10;
+                totalCoins += (gameState.cats.length - 1) * 5; // Tiền boa nhờ mèo dễ thương
+
+                // Kiểm tra xem có nguyên liệu tươi trong kho để tự động dùng tăng giá trị ly trà không
+                let freshBonusMsg = '';
+                const invKeys = ['tea', 'jasmine', 'peach', 'strawberry'];
+                for (const k of invKeys) {
+                    if (gameState.inventory[k] > 0) {
+                        gameState.inventory[k]--;
+                        totalCoins += 15;
+                        freshBonusMsg = ' (+15🪙 nguyên liệu vườn tươi!)';
+                        break;
+                    }
+                }
+
+                gameState.coins += totalCoins;
+                addReputation(req.rep);
+
+                setTimeout(() => {
+                    sound.playCoin();
+                    spawnFloatingText(window.innerWidth / 2, window.innerHeight * 0.42, `+${totalCoins} 🪙 Tuyệt vời!`, '#d97706');
+                }, 250);
+
+                showToast(`🧋 Phục vụ chuẩn vị "${req.name}"! Nhận +${totalCoins} Xu${freshBonusMsg}`);
+
+                // Khách vui vẻ nhảy lên và rời đi
+                targetCust.state = 'leaving';
+                targetCust.happyJump = 1.0;
+
+                // Chuyển sang khách tiếp theo
+                const nextCust = customerEntities.find(c => c.id !== targetCust.id && c.state !== 'leaving');
+                selectedCustomerId = nextCust ? nextCust.id : null;
+
+                resetCup();
+                updateHUD();
+                renderGardenUI();
+            } else {
+                showToast(`😅 Sai công thức rồi! Khách gọi: ${req.base} + ${req.flavor} + ${req.topping}`);
+            }
+        }
+
+        function addReputation(amount) {
+            gameState.rep += amount;
+            if (gameState.rep >= gameState.repToNext) {
+                gameState.rep -= gameState.repToNext;
+                gameState.level++;
+                gameState.repToNext = Math.round(gameState.repToNext * 1.35);
+                sound.playCoin();
+                showToast(`🎉 Chúc mừng! Tiệm Trà Sữa đã lên Cấp ${gameState.level}!`);
+            }
+        }
+
+        // --- LOGIC TRỒNG CÂY ---
+        function plantSeed(potIndex, plantKey) {
+            const pot = gameState.pots[potIndex];
+            const info = PLANT_TYPES[plantKey];
+            if (pot.plantType !== null) return;
+
+            if (gameState.coins < info.seedCost) {
+                showToast(`🪙 Không đủ Xu! Cần ${info.seedCost} Xu để mua hạt ${info.name}.`);
+                return;
+            }
+
+            gameState.coins -= info.seedCost;
+            pot.plantType = plantKey;
+            pot.stage = 1;
+            pot.progress = 5;
+            pot.watered = false;
+
+            sound.playPop();
+            showToast(`🌱 Đã gieo hạt ${info.name} vào chậu #${potIndex + 1}! Hãy tưới nước nhé.`);
+            updateAllPots3D();
+            updateHUD();
+            renderGardenUI();
+        }
+
+        function waterPot(potIndex) {
+            const pot = gameState.pots[potIndex];
+            if (!pot.plantType || pot.stage >= 3) return;
+
+            pot.watered = true;
+            pot.progress = Math.min(100, pot.progress + 35); // Tưới nước giúp tăng ngay 35% tiến độ!
+            if (pot.progress >= 100) pot.stage = 3;
+            else if (pot.progress >= 45) pot.stage = 2;
+
+            sound.playWater();
+            spawn3DSparkles(potMeshes[potIndex].group.position, 0x38bdf8);
+            showToast(`💧 Đã tưới nước mát cho chậu #${potIndex + 1}! Cây lớn nhanh hơn.`);
+            updateAllPots3D();
+            renderGardenUI();
+        }
+
+        function harvestPot(potIndex) {
+            const pot = gameState.pots[potIndex];
+            if (!pot.plantType || pot.stage < 3) return;
+
+            const info = PLANT_TYPES[pot.plantType];
+            const yieldAmount = 2;
+            gameState.inventory[pot.plantType] += yieldAmount;
+            addReputation(10);
+
+            sound.playCoin();
+            spawn3DSparkles(potMeshes[potIndex].group.position, 0xfacc15);
+            spawnFloatingText(window.innerWidth * 0.65, window.innerHeight * 0.45, `+${yieldAmount} ${info.icon}`, '#15803d');
+            showToast(`🧺 Thu hoạch được ${yieldAmount} ${info.icon} ${info.name}!`);
+
+            // Reset chậu trống
+            pot.plantType = null;
+            pot.stage = 0;
+            pot.progress = 0;
+            pot.watered = false;
+
+            updateAllPots3D();
+            updateHUD();
+            renderGardenUI();
+        }
+
+        // --- LOGIC NUÔI MÈO ---
+        function petCat(catId) {
+            const catData = gameState.cats.find(c => c.id === catId);
+            const catEntity = catEntities.find(c => c.id === catId);
+            if (!catData || !catEntity) return;
+
+            sound.playMeow();
+            catEntity.jumpVel = 5.2;
+            spawn3DSparkles(catEntity.mesh.position, 0xf43f5e);
+
+            if (catData.cooldown <= 0) {
+                catData.affection = Math.min(100, catData.affection + 15);
+                catData.cooldown = 8; // 8 giây hồi thưởng
+                const bonusCoins = 10;
+                gameState.coins += bonusCoins;
+                addReputation(5);
+                spawnFloatingText(window.innerWidth * 0.4, window.innerHeight * 0.5, `❤️ Meo meo~ +${bonusCoins} 🪙`, '#e11d48');
+                showToast(`🐱 ${catData.name} dụi đầu thích thú! Nhận +${bonusCoins} Xu.`);
+            } else {
+                spawnFloatingText(window.innerWidth * 0.4, window.innerHeight * 0.5, `❤️ Meo~`, '#fb7185');
+            }
+
+            updateHUD();
+            renderCatsUI();
+        }
+
+        function feedCat(catId) {
+            const catData = gameState.cats.find(c => c.id === catId);
+            const catEntity = catEntities.find(c => c.id === catId);
+            if (!catData) return;
+
+            const foodCost = 15;
+            if (gameState.coins < foodCost) {
+                showToast(`🪙 Cần ${foodCost} Xu để mua Pate cá hồi cho mèo!`);
+                return;
+            }
+
+            gameState.coins -= foodCost;
+            catData.hunger = Math.min(100, catData.hunger + 40);
+            catData.affection = Math.min(100, catData.affection + 20);
+            addReputation(12);
+
+            sound.playMeow();
+            if (catEntity) {
+                catEntity.jumpVel = 6.0;
+                spawn3DSparkles(catEntity.mesh.position, 0xfbbf24);
+            }
+            showToast(`🐟 Đã cho ${catData.name} ăn Pate cá hồi! Độ thân thiện tăng cao.`);
+            updateHUD();
+            renderCatsUI();
+        }
+
+        function adoptNewCat() {
+            const nextCatSpec = CAT_CATALOG[gameState.cats.length];
+            if (!nextCatSpec) {
+                showToast('🐾 Bạn đã nhận nuôi tất cả các bé mèo đáng yêu rồi!');
+                return;
+            }
+            if (gameState.coins < nextCatSpec.cost) {
+                showToast(`🪙 Cần ${nextCatSpec.cost} Xu để đón ${nextCatSpec.name} về quán!`);
+                return;
+            }
+
+            gameState.coins -= nextCatSpec.cost;
+            const newCat = {
+                id: nextCatSpec.id,
+                name: nextCatSpec.name,
+                affection: 70,
+                hunger: 90,
+                cooldown: 0
+            };
+            gameState.cats.push(newCat);
+            spawnCat3D(newCat);
+            sound.playMeow();
+            showToast(`🎉 Chào mừng ${nextCatSpec.name} gia nhập tiệm trà sữa!`);
+            updateHUD();
+            renderCatsUI();
+        }
+
+        // --- LOGIC NÂNG CẤP ---
+        function buyUpgrade(key) {
+            const upg = gameState.upgrades[key];
+            if (!upg || upg.level >= upg.max) return;
+
+            if (gameState.coins < upg.cost) {
+                showToast(`🪙 Cần ${upg.cost} Xu để nâng cấp!`);
+                return;
+            }
+
+            gameState.coins -= upg.cost;
+            upg.level++;
+            upg.cost = Math.round(upg.cost * 1.6);
+            addReputation(25);
+
+            sound.playCoin();
+            showToast(`✨ Đã nâng cấp "${upg.name}" lên Cấp ${upg.level}!`);
+            updateHUD();
+            renderUpgradesUI();
+        }
+
+        /**
+         * ============================================================================
+         * 8. TƯƠNG TÁC CLICK TRỰC TIẾP TRÊN MÔI TRƯỜNG 3D & HIỆU ỨNG HẠT
+         * ============================================================================
+         */
+        function onPointerDown(event) {
+            // Bỏ qua nếu bấm vào nút UI
+            if (event.target !== renderer.domElement) return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(clickableObjects, false);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0].object.userData;
+                if (hit.type === 'pot') {
+                    const pot = gameState.pots[hit.potIndex];
+                    switchTab('garden');
+                    if (pot.stage === 3) {
+                        harvestPot(hit.potIndex);
+                    } else if (pot.plantType && !pot.watered) {
+                        waterPot(hit.potIndex);
+                    } else if (!pot.plantType) {
+                        showToast(`🌱 Chọn loại hạt giống bên dưới để gieo vào Chậu #${hit.potIndex + 1}!`);
+                    }
+                } else if (hit.type === 'cat') {
+                    petCat(hit.catId);
+                }
+            }
+        }
+
+        function spawn3DSparkles(originPos, colorHex) {
+            for (let i = 0; i < 12; i++) {
+                const p = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.07, 6, 6),
+                    new THREE.MeshBasicMaterial({ color: colorHex })
+                );
+                p.position.copy(originPos);
+                p.position.y += 0.6;
+                scene.add(p);
+
+                particles3D.push({
+                    mesh: p,
+                    vel: new THREE.Vector3(
+                        (Math.random() - 0.5) * 2.5,
+                        1.8 + Math.random() * 2.0,
+                        (Math.random() - 0.5) * 2.5
+                    ),
+                    life: 0.9
+                });
+            }
+        }
+
+        function updateParticles3D(dt) {
+            for (let i = particles3D.length - 1; i >= 0; i--) {
+                const p = particles3D[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.vel.y -= 3.5 * dt;
+                p.mesh.scale.setScalar(Math.max(0.01, p.life));
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles3D.splice(i, 1);
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 9. CẬP NHẬT GIAO DIỆN NGƯỜI DÙNG (UI RENDERING)
+         * ============================================================================
+         */
+        function updateHUD() {
+            document.getElementById('hud-coins').textContent = gameState.coins;
+            document.getElementById('hud-level').textContent = gameState.level;
+            const pct = Math.min(100, (gameState.rep / gameState.repToNext) * 100);
+            document.getElementById('hud-rep-bar').style.width = `${pct}%`;
+
+            // Kho nguyên liệu
+            ['tea', 'jasmine', 'peach', 'strawberry'].forEach(k => {
+                const el1 = document.getElementById(`inv-${k}`);
+                const el2 = document.getElementById(`g-inv-${k}`);
+                if (el1) el1.textContent = gameState.inventory[k];
+                if (el2) el2.textContent = gameState.inventory[k];
+            });
+        }
+
+        function updateBrewUI() {
+            const waitingList = customerEntities.filter(c => c.state !== 'leaving');
+            document.getElementById('order-queue-count').textContent = `${waitingList.length} khách`;
+
+            const activeDisplay = document.getElementById('active-order-display');
+            const targetCust = waitingList.find(c => c.id === selectedCustomerId) || waitingList[0];
+
+            if (targetCust) {
+                selectedCustomerId = targetCust.id;
+                const r = targetCust.recipe;
+                activeDisplay.innerHTML = `
+                    <div class="bg-white/90 rounded-xl p-2 border border-pink-300 shadow-sm">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-2xl">${r.icon}</span>
+                            <div>
+                                <div class="text-xs font-black text-amber-950 leading-tight">${r.name}</div>
+                                <div class="text-[11px] font-bold text-amber-600">Thưởng: +${r.price} 🪙</div>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1 mt-1">
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">${r.base}</span>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-100 text-orange-900">${r.flavor}</span>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-pink-100 text-pink-900">${r.topping}</span>
+                        </div>
+                    </div>
+                `;
+            } else {
+                activeDisplay.innerHTML = `<div class="text-xs font-bold text-amber-800/70 italic py-4 text-center">Đang chờ khách bước vào quán...</div>`;
+            }
+
+            const { base, flavor, topping } = gameState.currentCup;
+            const cupSummary = document.getElementById('current-cup-summary');
+            if (!base && !flavor && !topping) {
+                cupSummary.textContent = 'Chưa chọn nguyên liệu';
+            } else {
+                cupSummary.textContent = `${base || '?'} + ${flavor || '?'} + ${topping || '?'}`;
+            }
+        }
+
+        function renderGardenUI() {
+            const container = document.getElementById('garden-slots-ui');
+            container.innerHTML = '';
+
+            gameState.pots.forEach((pot, idx) => {
+                const card = document.createElement('div');
+                card.className = 'bg-white/90 rounded-2xl p-2.5 border border-emerald-200 flex flex-col justify-between text-center shadow-sm';
+
+                if (!pot.plantType) {
+                    // Chậu trống -> Hiện nút chọn hạt giống
+                    card.innerHTML = `
+                        <div class="text-xs font-black text-amber-900 mb-1">🪴 Chậu #${idx + 1} (Trống)</div>
+                        <div class="grid grid-cols-2 gap-1 mt-1">
+                            ${Object.values(PLANT_TYPES).map(p => `
+                                <button onclick="plantSeed(${idx}, '${p.id}')" class="btn-cute py-1 px-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-extrabold text-emerald-950" title="Trồng ${p.name}">
+                                    ${p.icon} ${p.seedCost}🪙
+                                </button>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    const info = PLANT_TYPES[pot.plantType];
+                    const pct = Math.min(100, Math.round(pot.progress));
+                    let actionBtn = '';
+
+                    if (pot.stage >= 3) {
+                        actionBtn = `<button onclick="harvestPot(${idx})" class="btn-cute w-full py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-white text-xs font-black animate-bounce">🧺 Thu Hoạch!</button>`;
+                    } else if (!pot.watered) {
+                        actionBtn = `<button onclick="waterPot(${idx})" class="btn-cute w-full py-1.5 rounded-xl bg-sky-400 hover:bg-sky-500 text-white text-xs font-extrabold">💧 Tưới Nước</button>`;
+                    } else {
+                        actionBtn = `<div class="py-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 rounded-xl">☀️ Đang lớn (${pct}%)</div>`;
+                    }
+
+                    card.innerHTML = `
+                        <div>
+                            <div class="text-2xl mb-0.5">${info.icon}</div>
+                            <div class="text-xs font-black text-amber-950 truncate">${info.name}</div>
+                            <div class="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden my-1.5">
+                                <div class="h-full bg-emerald-500 transition-all duration-300" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                        ${actionBtn}
+                    `;
+                }
+                container.appendChild(card);
+            });
+        }
+
+        function renderCatsUI() {
+            const container = document.getElementById('cats-list-ui');
+            container.innerHTML = '';
+
+            gameState.cats.forEach(cat => {
+                const spec = CAT_CATALOG.find(c => c.id === cat.id) || CAT_CATALOG[0];
+                const card = document.createElement('div');
+                card.className = 'bg-white/90 rounded-2xl p-3 border border-pink-200 flex flex-col justify-between shadow-sm';
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-black text-xs sm:text-sm text-amber-950">🐱 ${cat.name}</span>
+                            <span class="text-[11px] font-extrabold text-pink-600">❤️ ${cat.affection}%</span>
+                        </div>
+                        <p class="text-[11px] text-amber-700 mb-2">${spec.desc}</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button onclick="petCat('${cat.id}')" class="btn-cute py-1.5 px-2 rounded-xl bg-pink-100 hover:bg-pink-200 text-pink-900 font-extrabold text-xs">
+                            ✋ Vuốt Ve
+                        </button>
+                        <button onclick="feedCat('${cat.id}')" class="btn-cute py-1.5 px-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-extrabold text-xs">
+                            🐟 Pate (15🪙)
+                        </button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+
+            // Cập nhật nút nhận nuôi mèo tiếp theo
+            const nextCat = CAT_CATALOG[gameState.cats.length];
+            const adoptBtn = document.getElementById('btn-adopt-cat');
+            if (nextCat) {
+                adoptBtn.textContent = `🐾 Đón ${nextCat.name} (${nextCat.cost} 🪙)`;
+                adoptBtn.disabled = false;
+            } else {
+                adoptBtn.textContent = `✨ Đã đủ bộ sưu tập Mèo ✨`;
+                adoptBtn.disabled = true;
+            }
+        }
+
+        function renderUpgradesUI() {
+            const container = document.getElementById('upgrades-list-ui');
+            container.innerHTML = '';
+
+            Object.entries(gameState.upgrades).forEach(([key, upg]) => {
+                const isMax = upg.level >= upg.max;
+                const card = document.createElement('div');
+                card.className = 'bg-white/90 rounded-2xl p-3 border border-amber-200 flex flex-col justify-between shadow-sm';
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="font-black text-xs sm:text-sm text-amber-950">${upg.name}</span>
+                            <span class="text-[11px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Lv.${upg.level}/${upg.max}</span>
+                        </div>
+                        <p class="text-xs text-amber-700 mb-2.5">${upg.desc}</p>
+                    </div>
+                    <button onclick="buyUpgrade('${key}')" ${isMax ? 'disabled' : ''} class="btn-cute w-full py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-extrabold text-xs">
+                        ${isMax ? '🌟 Đã Tối Đa' : `⬆️ Nâng Cấp (${upg.cost} 🪙)`}
+                    </button>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 10. ĐIỀU KHIỂN TAB, CAMERA, NGÀY/ĐÊM & TIỆN ÍCH UI
+         * ============================================================================
+         */
+        function toggleCameraMode() {
+            cameraFollowPlayer = !cameraFollowPlayer;
+            const btn = document.getElementById('btn-cam-mode');
+            const label = document.getElementById('cam-mode-label');
+            if (cameraFollowPlayer) {
+                label.textContent = 'Theo Nhân Vật';
+                btn.classList.add('bg-emerald-500', 'text-white');
+                targetCamPos = null;
+                targetCamLook = null;
+                showToast('🎥 Camera: Bám theo nhân vật chủ quán');
+            } else {
+                label.textContent = 'Camera Tự Do';
+                btn.classList.remove('bg-emerald-500', 'text-white');
+                showToast('🎥 Camera: Tự do xoay & thu phóng toàn quán');
+            }
+        }
+
+        function switchTab(tabName, autoMoveCam = true) {
+            gameState.activeTab = tabName;
+            // Mở rộng bảng nếu đang thu gọn
+            if (gameState.panelMinimized) togglePanelMinimize();
+
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-tab').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.remove('bg-amber-100/80', 'text-amber-900');
+                    btn.classList.add('bg-amber-500', 'text-white');
+                } else {
+                    btn.classList.remove('bg-amber-500', 'text-white');
+                    btn.classList.add('bg-amber-100/80', 'text-amber-900');
+                }
+            });
+
+            // Chỉ tự động chuyển góc nhìn preset nếu người dùng đang ở chế độ Camera Tự Do
+            if (autoMoveCam && !cameraFollowPlayer) {
+                if (tabName === 'garden') setCameraView('garden');
+                else if (tabName === 'cats') setCameraView('cats');
+                else if (tabName === 'brew') setCameraView('counter');
+            }
+
+            if (tabName === 'garden') renderGardenUI();
+            if (tabName === 'cats') renderCatsUI();
+            if (tabName === 'upgrade') renderUpgradesUI();
+        }
+
+        function togglePanelMinimize() {
+            gameState.panelMinimized = !gameState.panelMinimized;
+            const panel = document.getElementById('panel-container');
+            const btn = document.getElementById('btn-minimize');
+            if (gameState.panelMinimized) {
+                panel.classList.add('hidden');
+                btn.textContent = '🔼';
+            } else {
+                panel.classList.remove('hidden');
+                btn.textContent = '🔽';
+            }
+        }
+
+        function setCameraView(viewKey) {
+            const view = CAMERA_VIEWS[viewKey];
+            if (!view) return;
+            // Tắt chế độ bám theo nhân vật khi người dùng chọn góc nhìn toàn cảnh cố định
+            if (cameraFollowPlayer) {
+                cameraFollowPlayer = false;
+                const btn = document.getElementById('btn-cam-mode');
+                document.getElementById('cam-mode-label').textContent = 'Camera Tự Do';
+                btn.classList.remove('bg-emerald-500', 'text-white');
+            }
+            targetCamPos = view.pos.clone();
+            targetCamLook = view.target.clone();
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                if (btn.dataset.view === viewKey) {
+                    btn.classList.add('bg-amber-500', 'text-white');
+                    btn.classList.remove('text-amber-900');
+                } else {
+                    btn.classList.remove('bg-amber-500', 'text-white');
+                    btn.classList.add('text-amber-900');
+                }
+            });
+        }
+
+        function toggleDayNight() {
+            gameState.isNight = !gameState.isNight;
+            const btn = document.getElementById('btn-daynight');
+
+            if (gameState.isNight) {
+                btn.textContent = '🌙';
+                scene.background.setHex(0x2b2d42);
+                scene.fog.color.setHex(0x2b2d42);
+                ambientLight.color.setHex(0x8d99ae);
+                ambientLight.intensity = 0.45;
+                dirLight.color.setHex(0xb8c0ff);
+                dirLight.intensity = 0.4;
+                warmPointLights.forEach(l => l.intensity = 1.3);
+                lanternMeshes.forEach(m => m.material.emissiveIntensity = 1.2);
+                showToast('🌙 Chế độ Buổi Tối lung linh ánh đèn lồng!');
+            } else {
+                btn.textContent = '☀️';
+                scene.background.setHex(0xffe8d6);
+                scene.fog.color.setHex(0xffe8d6);
+                ambientLight.color.setHex(0xfff1e6);
+                ambientLight.intensity = 0.72;
+                dirLight.color.setHex(0xfff3d1);
+                dirLight.intensity = 0.95;
+                warmPointLights.forEach(l => l.intensity = 0.7);
+                lanternMeshes.forEach(m => m.material.emissiveIntensity = 0.4);
+                showToast('☀️ Chế độ Ban Ngày nắng ấm chan hòa!');
+            }
+        }
+
+        function toggleSound() {
+            sound.enabled = !sound.enabled;
+            const btn = document.getElementById('btn-sound');
+            btn.textContent = sound.enabled ? '🔊' : '🔇';
+            if (sound.enabled) {
+                sound.init();
+                sound.playPop();
+            }
+        }
+
+        let toastTimeout = null;
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            const content = document.getElementById('toast-content');
+            content.textContent = msg;
+            box.classList.remove('opacity-0', 'translate-y-[-10px]');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.add('opacity-0', 'translate-y-[-10px]');
+            }, 3000);
+        }
+
+        function spawnFloatingText(x, y, text, color = '#d97706') {
+            const el = document.createElement('div');
+            el.className = 'floating-text text-base sm:text-lg';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.style.color = color;
+            el.textContent = text;
+            document.getElementById('effects-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1350);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * ============================================================================
+         * 11. VÒNG LẶP CẬP NHẬT CHÍNH (GAME LOOP)
+         * ============================================================================
+         */
+        const clock = new THREE.Clock();
+        let gardenUIUpdateTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            // 1. Di chuyển Camera mượt mà khi chọn góc nhìn nhanh
+            if (targetCamPos && targetCamLook) {
+                camera.position.lerp(targetCamPos, 4.5 * dt);
+                controls.target.lerp(targetCamLook, 4.5 * dt);
+                if (camera.position.distanceTo(targetCamPos) < 0.08) {
+                    targetCamPos = null;
+                    targetCamLook = null;
+                }
+            }
+            // 3. Hiệu ứng đung đưa nhẹ cho đèn lồng & tán lá cây cảnh
+            lanternMeshes.forEach((l, i) => {
+                l.position.y += Math.sin(elapsed * 2 + i) * 0.0015;
+            });
+            swayingFoliage.forEach(item => {
+                item.mesh.rotation.z = Math.sin(elapsed * item.speed + item.phase) * item.amp;
+                item.mesh.rotation.x = Math.cos(elapsed * item.speed * 0.8 + item.phase) * (item.amp * 0.6);
+            });
+
+            // 4. Cập nhật nhân vật chủ quán (Di chuyển WASD/Joystick, Va chạm & Tương tác gần)
+            updatePlayer(dt, elapsed);
+
+            // 5. Cập nhật sinh trưởng của cây trong 6 chậu
+            const growthSpeedMult = 1 + (gameState.upgrades.gardenBoost.level - 1) * 0.25;
+            let potChanged = false;
+            gameState.pots.forEach(pot => {
+                if (pot.plantType && pot.stage < 3) {
+                    const info = PLANT_TYPES[pot.plantType];
+                    const waterMult = pot.watered ? 1.8 : 0.7;
+                    pot.progress += (100 / info.growTime) * waterMult * growthSpeedMult * dt;
+                    if (pot.progress >= 100) {
+                        pot.progress = 100;
+                        pot.stage = 3;
+                        potChanged = true;
+                    } else if (pot.progress >= 45 && pot.stage < 2) {
+                        pot.stage = 2;
+                        potChanged = true;
+                    }
+                }
+            });
+            if (potChanged) updateAllPots3D();
+
+            // Cập nhật thanh tiến trình UI vườn mỗi 1 giây nếu đang mở tab vườn
+            gardenUIUpdateTimer += dt;
+            if (gardenUIUpdateTimer >= 1.0) {
+                gardenUIUpdateTimer = 0;
+                if (gameState.activeTab === 'garden') renderGardenUI();
+            }
+
+            // 5. Cập nhật hồi chiêu vuốt ve mèo
+            gameState.cats.forEach(c => {
+                if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
+            });
+
+            // 6. Sinh khách hàng định kỳ (nhanh hơn khi nâng cấp Nội thất)
+            customerSpawnTimer -= dt;
+            if (customerSpawnTimer <= 0) {
+                spawnCustomer();
+                const decorBonus = (gameState.upgrades.decor.level - 1) * 0.8;
+                customerSpawnTimer = Math.max(4.5, 9.5 - decorBonus);
+            }
+
+            // 7. Cập nhật hoạt ảnh 3D của Khách hàng, Mèo và Hạt hiệu ứng
+            updateCustomers3D(dt, elapsed);
+            updateCats3D(dt, elapsed);
+            updateParticles3D(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        // Khởi chạy toàn bộ ứng dụng khi trang tải xong
+        window.onload = function () {
+            try {
+                initThreeJS();
+                updateHUD();
+                updateBrewUI();
+                renderGardenUI();
+                renderCatsUI();
+                renderUpgradesUI();
+                animate();
+            } catch (err) {
+                console.error('Lỗi khởi tạo game:', err);
+                showToast('⚠️ Có lỗi nhỏ khi tải 3D, hãy thử tải lại trang nhé!');
+            }
+
+            // Nút bắt đầu trên màn hình chào mừng
+            document.getElementById('btn-start-game').addEventListener('click', () => {
+                document.getElementById('welcome-modal').classList.add('hidden');
+                sound.init();
+                sound.playCoin();
+                sound.startBGM();
+                spawnCustomer(); // Gọi vị khách đầu tiên ngay lập tức
+            });
+        };
+    </script>
+</body>
+</html>
